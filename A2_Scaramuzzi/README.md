@@ -16,6 +16,14 @@ A city or environmental planner can explore which economic areas are closest to 
 8. Choose **Add a location** to save a roof-outline location for later investigation. Add a short note and save.
 9. Choose **View saved locations** to fit the map to all remembered locations and open the first saved popup. Saved locations remain in this browser after reload and can be deleted or exported as GeoJSON.
 
+## GitHub Pages deployment
+The Pages workflow publishes `A2_Scaramuzzi/site` and `A2_Scaramuzzi/Data` at their existing paths, and generates `site/google-maps-config.json` only in the deployment artifact. Before the first deployment:
+1. In the repository's **Settings → Secrets and variables → Actions**, add an Actions secret named `GOOGLE_MAPS_API_KEY` with your existing restricted browser key.
+2. In **Settings → Pages**, set the build and deployment source to **GitHub Actions**.
+3. Push to `main` or run the `Deploy GitHub Pages` workflow manually.
+
+The workflow does not modify the ignored local config. A Maps JavaScript API key must be delivered to the browser and is therefore visible in the deployed site; the Actions secret keeps it out of Git history, while Google Cloud website and API restrictions limit its use.
+
 Run `python3 -m pip install pyshp shapely` if these Python packages are not installed. Run `python3 Notebooks/process_building_footprints.py` to download Montréal's source data, classify roof outlines, and regenerate `Data/buildings/building_footprints_in_economic_zones.geojson`. Then start Live Server from `site/index.html` (do not open the HTML file directly). The existing analysis notebook is in `Notebooks/project.ipynb`.
 
 The processing keeps a roof outline when at least 50% of its area overlaps the union of the economic-activity zones. Its greenspace distance is measured edge-to-edge from that roof outline to the nearest mapped greenspace. The website separates these distances into within 100 m, over 100 m through 500 m, and over 500 m. The source may group adjacent roof surfaces, so its features are not guaranteed to correspond one-to-one with buildings. Planning zones remain available as an optional context layer.

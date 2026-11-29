@@ -1,0 +1,67 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build site and add runtime Maps config
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GOOGLE_MAPS_API_KEY" ]; then
+            echo "::error::Add the GOOGLE_MAPS_API_KEY Actions secret before deploying."
+            exit 1
+          fi
+
+          mkdir -p _site/A2_Scaramuzzi
+          cp -R A2_Scaramuzzi/Data A2_Scaramuzzi/site _site/A2_Scaramuzzi/
+
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("GOOGLE_MAPS_API_KEY is required.")
+
+          config = Path("_site/A2_Scaramuzzi/site/google-maps-config.json")
+          config.write_text(
+              json.dumps({"apiKey": key}) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
