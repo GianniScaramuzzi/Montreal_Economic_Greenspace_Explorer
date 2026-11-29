@@ -7,10 +7,14 @@ A city or environmental planner can explore which economic areas are closest to 
 
 ## How to run
 1. Open the project folder in VS Code.
-2. Start Live Server from `site/index.html` (do not open the HTML file directly).
-3. Use the layer selector to compare economic areas within 100 m, 100–500 m, and over 500 m of mapped greenspace, alongside local green spaces and broad economic planning zones for context.
-4. Click a mapped feature to see its greenspace distance and overlap with an economic planning zone.
-5. Use the maximum-distance slider or enter a minimum and maximum from 0–250 m and apply the range. Applying a range replaces the slider filter; moving the slider switches back. Choose **Export GeoJSON** to download the active results with source attribution.
+2. Open `site/google-maps-config.json` and replace the value of `"apiKey"`—currently `"PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE"`—with your restricted Maps JavaScript API key. If that local file is missing, copy `site/google-maps-config.example.json` first. The local config is ignored by Git; do not commit it. The key is necessarily visible to visitors in a browser, so keep its website and API restrictions enabled.
+3. If testing locally, add the Live Server origin (for example `http://127.0.0.1:5500/*`) to the key's allowed website referrers in Google Cloud. The existing GitHub Pages restriction alone will reject local requests.
+4. Start Live Server from `site/index.html` (do not open the HTML file directly).
+5. Use the map layer controls to compare roof outlines, local green spaces, and broad economic planning zones for context.
+6. Click a mapped feature to see its greenspace distance and overlap with an economic planning zone.
+7. Use the maximum-distance slider or enter a minimum and maximum from 0–250 m and apply the range. Applying a range replaces the slider filter; moving the slider switches back.
+8. Choose **Add a location** to save a roof-outline location for later investigation. Add a short note and save.
+9. Choose **View saved locations** to fit the map to all remembered locations and open the first saved popup. Saved locations remain in this browser after reload and can be deleted or exported as GeoJSON.
 
 Run `python3 -m pip install pyshp shapely` if these Python packages are not installed. Run `python3 Notebooks/process_building_footprints.py` to download Montréal's source data, classify roof outlines, and regenerate `Data/buildings/building_footprints_in_economic_zones.geojson`. Then start Live Server from `site/index.html` (do not open the HTML file directly). The existing analysis notebook is in `Notebooks/project.ipynb`.
 
@@ -19,7 +23,7 @@ The processing keeps a roof outline when at least 50% of its area overlaps the u
 ## Layer B check
 - **Value and legend:** Roof outlines are coloured by distance to mapped greenspace, in metres. The legend uses the same classes as the map: 0–100 m, over 100 through 500 m, and over 500 m. All three classes contain roof outlines in the current data.
 - **Layer switcher:** The roof-distance layers can be toggled alongside the local greenspace dataset and the economic planning zones.
-- **Second-layer receipt:** The local greenspace layer uses the supplied `Data/affect_espacevertlocal/affect_espacevertlocal.json` dataset (1,232 features in EPSG:32188). `site/app.js` converts its coordinates to WGS 84 for Leaflet and exposes it as “Local green spaces” in the layer switcher.
+- **Second-layer receipt:** The local greenspace layer uses the supplied `Data/affect_espacevertlocal/affect_espacevertlocal.json` dataset (1,232 features in EPSG:32188). `site/app.js` converts its coordinates to WGS 84 and exposes it as “Local green spaces” in the map layer controls.
 
 ## After the demo
 **Status: not tested yet.** Ask a neighbour to look at the map for five seconds, then replace these prompts with their actual answers:
@@ -30,7 +34,10 @@ The processing keeps a roof outline when at least 50% of its area overlaps the u
 ## Data sources
 - Industrial & greenspace data: [Ville de Montréal — PUM 2050, intensification, density and land use](https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050).
 - Building roof outlines: [Ville de Montréal — Bâtiments 2D 2016](https://donnees.montreal.ca/dataset/batiment-2d), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The mapped data vintage is 2016; it represents roof outlines and may not reflect later changes.
-- Basemap: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+- Basemap: Google Maps Platform (with Google-provided map attribution).
+
+## Saved-location privacy
+The personal memory feature stores saved coordinates, category labels and notes in the reader's browser using `localStorage`. It is not sent to a server, is not visible in another browser or private window, and can be removed by deleting points or clearing the browser's site data. The interface asks readers not to enter names or addresses. Notes are limited to 80 characters and displayed as text rather than HTML.
 
 ## Not in this iteration
 - Identifying individual businesses inside a building.

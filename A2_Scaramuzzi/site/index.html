@@ -4,7 +4,6 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Economic Areas Near Greenspace for Green Rehabilitation | Montréal</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -45,9 +44,6 @@
           step="50"
           value="100"
         />
-        <button type="button" id="export-filtered" disabled>
-          Export GeoJSON
-        </button>
         <p id="filter-count" aria-live="polite"></p>
       </div>
       <form class="distance-range" id="distance-range-form" novalidate>
@@ -77,12 +73,13 @@
       <h2>Data and sources</h2>
       <p>Industrial &amp; greenspace data: <a href="https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050" target="_blank" rel="noreferrer">Ville de Montréal — PUM 2050, intensification, density and land use</a>.</p>
       <p>Building roof outlines: <a href="https://donnees.montreal.ca/dataset/batiment-2d" target="_blank" rel="noreferrer">Ville de Montréal — Bâtiments 2D 2016</a> (CC BY 4.0; dataset updated irregularly, mapped vintage 2016).</p>
-      <p>Basemap: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>.</p>
+      <p>Basemap: Google Maps Platform; map attribution is displayed on the map.</p>
+      <p>Saved locations are remembered only in this browser. Do not enter names or addresses; saved notes should be short and non-sensitive. Locations can be deleted using their popups.</p>
     </footer>
   </main>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+  <script src="memory.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

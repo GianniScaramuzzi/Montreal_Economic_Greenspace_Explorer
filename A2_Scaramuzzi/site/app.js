@@ -1,17 +1,13 @@
 // Map of Montréal building roof outlines, economic planning zones, and green spaces.
-// The source GeoJSON coordinates use EPSG:32188, so convert them to
-// longitude/latitude before displaying them in Leaflet.
-const map = L.map('map');
-const montrealIslandBounds = L.latLngBounds(
-  [45.39, -74.02],
-  [45.72, -73.47]
-);
-map.fitBounds(montrealIslandBounds);
+let map;
+const googleMapsApiKeyPlaceholder = 'PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE';
 
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-}).addTo(map);
+const montrealIslandBounds = {
+  south: 45.39,
+  north: 45.72,
+  west: -74.02,
+  east: -73.47
+};
 
 proj4.defs(
   'EPSG:32188',
@@ -43,12 +39,82 @@ function convertGeoJSON(data) {
   return converted;
 }
 
-Promise.all([
-  fetch('../Data/intens_affect/economic_activities.geojson').then(checkResponse),
-  fetch('../Data/affect_espacevertlocal/affect_espacevertlocal.json').then(checkResponse),
-  fetch('../Data/buildings/building_footprints_in_economic_zones.geojson').then(checkResponse)
-])
-.then(function (datasets) {
+function setStatus(message) {
+  document.getElementById('status').textContent = message;
+}
+
+async function loadGoogleMapsApi() {
+  let response;
+  try {
+    response = await fetch('google-maps-config.json', { cache: 'no-store' });
+  } catch (error) {
+    setStatus('Could not read google-maps-config.json. See the local setup instructions in README.md.');
+    return;
+  }
+
+  if (!response.ok) {
+    setStatus('Google Maps key is not configured. Copy google-maps-config.example.json to google-maps-config.json and add your restricted key.');
+    return;
+  }
+
+  let config;
+  try {
+    config = await response.json();
+  } catch (error) {
+    setStatus('google-maps-config.json is not valid JSON.');
+    return;
+  }
+
+  if (!config || typeof config !== 'object' ||
+      typeof config.apiKey !== 'string' || !config.apiKey.trim() ||
+      config.apiKey.trim() === googleMapsApiKeyPlaceholder) {
+    setStatus('Replace the apiKey placeholder in site/google-maps-config.json with your restricted Google Maps API key.');
+    return;
+  }
+
+  window.onGoogleMapsReady = function () {
+    initializeGoogleMap().catch(function (error) {
+      setStatus('The map could not be initialized. Check the browser console and Google Cloud API restrictions.');
+      console.error(error);
+    });
+  };
+
+  const script = document.createElement('script');
+  const parameters = new URLSearchParams({
+    key: config.apiKey.trim(),
+    callback: 'onGoogleMapsReady',
+    loading: 'async',
+    v: 'weekly',
+    language: 'en',
+    region: 'CA'
+  });
+  script.src = 'https://maps.googleapis.com/maps/api/js?' + parameters.toString();
+  script.async = true;
+  script.onerror = function () {
+    setStatus('Google Maps JavaScript API could not be loaded. Check your network and API key restrictions.');
+    console.error('Google Maps JavaScript API script failed to load.');
+  };
+  document.head.appendChild(script);
+}
+
+async function initializeGoogleMap() {
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: 45.55, lng: -73.65 },
+    zoom: 10,
+    mapTypeId: 'roadmap',
+    mapTypeControl: false,
+    streetViewControl: false
+  });
+  map.fitBounds(montrealIslandBounds);
+
+  const infoWindow = new google.maps.InfoWindow();
+  addMemory(map);
+
+  const datasets = await Promise.all([
+    fetch('../Data/intens_affect/economic_activities.geojson').then(checkResponse),
+    fetch('../Data/affect_espacevertlocal/affect_espacevertlocal.json').then(checkResponse),
+    fetch('../Data/buildings/building_footprints_in_economic_zones.geojson').then(checkResponse)
+  ]);
   const allEconomic = convertGeoJSON(datasets[0]);
   const greenSpaces = convertGeoJSON(datasets[1]);
   const buildings = convertGeoJSON(datasets[2]);
@@ -60,7 +126,7 @@ Promise.all([
 
   const markerFeatureByBuilding = new Map();
   screenedBuildings.forEach(function (feature) {
-    const center = L.geoJSON(feature).getBounds().getCenter();
+    const center = getFeatureBoundsCenter(feature);
     markerFeatureByBuilding.set(feature, {
       type: 'Feature',
       id: feature.id,
@@ -72,8 +138,8 @@ Promise.all([
     });
   });
 
-  function buildingStyle(feature) {
-    const distance = feature.properties.greenspace_distance_m;
+  function buildingStyle(properties) {
+    const distance = Number(properties.greenspace_distance_m);
 
     if (distance <= 50) {
       return {
@@ -89,187 +155,175 @@ Promise.all([
         fillOpacity: 0.24,
         weight: 0.8
       };
-    } else {
-      return {
-        color: '#475569',
-        fillColor: '#94a3b8',
-        fillOpacity: 0.12,
-        weight: 0.7
-      };
     }
+    return {
+      color: '#475569',
+      fillColor: '#94a3b8',
+      fillOpacity: 0.12,
+      weight: 0.7
+    };
   }
 
-  function bindBuildingPopup(feature, layer) {
-    const p = feature.properties;
-
-    layer.bindPopup('<strong>Building roof outline (2016)</strong>' +
-      '<br>Roof area: ' + safeText(p.roof_area_m2) + ' m²' +
-      '<br>Distance to mapped greenspace: ' + safeText(p.greenspace_distance_m) + ' m' +
-      '<br>Overlap with economic planning zone: ' +
-      safeText(p.economic_zone_overlap_percent) + '%');
+  function showFeaturePopup(position, html) {
+    const content = document.createElement('div');
+    content.innerHTML = html;
+    infoWindow.setContent(content);
+    infoWindow.setPosition(position);
+    infoWindow.open({ map: map });
   }
 
-  const filteredBuildingsLayer = L.layerGroup();
-  const filteredOutlinesLayer = L.geoJSON({
-    type: 'FeatureCollection',
-    features: []
-  }, {
-    style: buildingStyle,
-    onEachFeature: bindBuildingPopup
-  });
-  const filteredMarkersLayer = L.geoJSON({
-    type: 'FeatureCollection',
-    features: []
-  }, {
-    pointToLayer: function (feature, latlng) {
-      const style = buildingStyle(feature);
-      return L.circleMarker(latlng, {
-        radius: 7,
-        color: '#ffffff',
-        weight: 2,
-        fillColor: style.fillColor,
-        fillOpacity: 0.95
-      });
-    },
-    onEachFeature: bindBuildingPopup
-  });
+  function getProperties(feature) {
+    const properties = {};
+    feature.forEachProperty(function (value, key) {
+      properties[key] = value;
+    });
+    return properties;
+  }
+
+  function addFeaturePopup(layer, contentForFeature) {
+    layer.addListener('click', function (event) {
+      showFeaturePopup(event.latLng, contentForFeature(getProperties(event.feature)));
+    });
+  }
+
+  const filteredOutlinesLayer = new google.maps.Data({ map: map });
+  const filteredMarkersLayer = new google.maps.Data({ map: map });
+  const economicZoneLayer = new google.maps.Data({ map: map });
+  const greenLayer = new google.maps.Data({ map: map });
+  const selectedAreaLayer = new google.maps.Data({ map: map });
   const outlineZoomLevel = 13;
-
-  function updateDisplayedBuildingScale() {
-    const visibleLayer = map.getZoom() < outlineZoomLevel
-      ? filteredMarkersLayer
-      : filteredOutlinesLayer;
-    const hiddenLayer = visibleLayer === filteredMarkersLayer
-      ? filteredOutlinesLayer
-      : filteredMarkersLayer;
-
-    if (filteredBuildingsLayer.hasLayer(hiddenLayer)) {
-      filteredBuildingsLayer.removeLayer(hiddenLayer);
-    }
-    if (!filteredBuildingsLayer.hasLayer(visibleLayer)) {
-      filteredBuildingsLayer.addLayer(visibleLayer);
-    }
-  }
-
-  map.on('zoomend', updateDisplayedBuildingScale);
-
-  const economicZoneLayer = L.geoJSON(allEconomic, {
-    style: { color: '#334155', fillColor: '#94a3b8', fillOpacity: 0, weight: 1, dashArray: '4 3' },
-    onEachFeature: function (feature, layer) {
-      layer.bindPopup('<strong>Economic activity planning zone</strong><br>' +
-        safeText(feature.properties.Affectatio || 'Economic activities') +
-        '<br>This broad zone is shown for context; building outlines are mapped separately.');
-    }
-  });
-
-  const greenLayer = L.geoJSON(greenSpaces, {
-    style: { color: '#17683c', fillColor: '#36a269', fillOpacity: 0.38, weight: 0.8 },
-    onEachFeature: function (feature, layer) {
-      const p = feature.properties || {};
-      const details = [];
-      if (p.ARRONDISSE) details.push('Borough: ' + safeText(p.ARRONDISSE));
-      if (p.NUM_INDEX) details.push('Index: ' + safeText(p.NUM_INDEX));
-      if (p.ParcPUM) details.push('PUM park designation: ' + safeText(p.ParcPUM));
-      layer.bindPopup('<strong>Local greenspace</strong>' +
-        (details.length ? '<br>' + details.join('<br>') : '<br>Mapped local green-space feature'));
-    }
-  });
-
-  const areaNavigator = L.control({ position: 'topright' });
-  let selectedAreaLayer;
+  const layerVisibility = {
+    buildings: true,
+    economicZones: false,
+    greenSpaces: true
+  };
+  let activeRange = null;
   let matchingBuildings = [];
   let navigatorExpanded = false;
+  let navigatorElements;
 
-  areaNavigator.onAdd = function () {
-    const container = L.DomUtil.create('div', 'area-navigator leaflet-bar');
-    const actions = L.DomUtil.create('div', 'area-navigator-actions', container);
-    const zoomButton = L.DomUtil.create('button', 'area-navigator-zoom', actions);
-    const resetButton = L.DomUtil.create('button', 'area-navigator-reset', actions);
-    const panel = L.DomUtil.create('div', 'area-navigator-panel', container);
-    panel.hidden = true;
-    const label = L.DomUtil.create('label', 'area-navigator-label', panel);
-    const select = L.DomUtil.create('select', 'area-navigator-select', panel);
-    const previousButton = L.DomUtil.create('button', 'area-navigator-arrow', panel);
-    const nextButton = L.DomUtil.create('button', 'area-navigator-arrow', panel);
-
-    zoomButton.type = 'button';
-    zoomButton.textContent = 'Zoom';
-    zoomButton.setAttribute('aria-expanded', 'false');
-    resetButton.type = 'button';
-    resetButton.textContent = 'Reset';
-    resetButton.setAttribute('aria-label', 'Reset the distance filter and map view');
-    label.htmlFor = 'area-navigator-select';
-    label.textContent = 'Filtered areas';
-    select.id = 'area-navigator-select';
-    select.setAttribute('aria-label', 'Select a filtered economic area to zoom to');
-    previousButton.type = 'button';
-    previousButton.textContent = '‹';
-    previousButton.setAttribute('aria-label', 'Zoom to the previous filtered economic area');
-    nextButton.type = 'button';
-    nextButton.textContent = '›';
-    nextButton.setAttribute('aria-label', 'Zoom to the next filtered economic area');
-
-    L.DomEvent.disableClickPropagation(container);
-    L.DomEvent.disableScrollPropagation(container);
-
-    zoomButton.addEventListener('click', function () {
-      navigatorExpanded = !navigatorExpanded;
-      panel.hidden = !navigatorExpanded;
-      zoomButton.textContent = navigatorExpanded ? 'Hide' : 'Zoom';
-      zoomButton.setAttribute('aria-expanded', String(navigatorExpanded));
-      if (navigatorExpanded && matchingBuildings.length) {
-        focusArea(Number(select.value) || 0);
-      }
+  function clearDataLayer(layer) {
+    const features = [];
+    layer.forEach(function (feature) {
+      features.push(feature);
     });
-    resetButton.addEventListener('click', resetMapView);
-    select.addEventListener('change', function () {
-      focusArea(Number(select.value));
+    features.forEach(function (feature) {
+      layer.remove(feature);
     });
-    previousButton.addEventListener('click', function () {
-      if (matchingBuildings.length) {
-        focusArea((Number(select.value) - 1 + matchingBuildings.length) % matchingBuildings.length);
-      }
-    });
-    nextButton.addEventListener('click', function () {
-      if (matchingBuildings.length) {
-        focusArea((Number(select.value) + 1) % matchingBuildings.length);
-      }
-    });
-
-    return container;
-  };
-  areaNavigator.addTo(map);
-
-  function focusArea(index) {
-    const feature = matchingBuildings[index];
-    if (!feature) return;
-
-    const select = document.getElementById('area-navigator-select');
-    select.value = String(index);
-
-    if (selectedAreaLayer) {
-      map.removeLayer(selectedAreaLayer);
-    }
-
-    selectedAreaLayer = L.geoJSON(feature, {
-      style: {
-        color: '#1769aa',
-        fillColor: '#f6d743',
-        fillOpacity: 0.45,
-        weight: 4
-      }
-    }).addTo(map);
-
-    const bounds = selectedAreaLayer.getBounds();
-    if (bounds.isValid()) {
-      map.fitBounds(bounds, { padding: [35, 35], maxZoom: 17 });
-    }
-    selectedAreaLayer.bringToFront();
   }
 
+  function replaceGeoJSON(layer, features) {
+    clearDataLayer(layer);
+    if (features.length) {
+      layer.addGeoJson({
+        type: 'FeatureCollection',
+        features: features
+      });
+    }
+  }
+
+  function updateDisplayedBuildingScale() {
+    const showOutlines = layerVisibility.buildings &&
+      map.getZoom() >= outlineZoomLevel;
+    const showMarkers = layerVisibility.buildings && !showOutlines;
+
+    filteredOutlinesLayer.setStyle(function (feature) {
+      const style = buildingStyle({
+        greenspace_distance_m: feature.getProperty('greenspace_distance_m')
+      });
+      return {
+        strokeColor: style.color,
+        strokeWeight: style.weight,
+        fillColor: style.fillColor,
+        fillOpacity: style.fillOpacity,
+        visible: showOutlines,
+        clickable: showOutlines
+      };
+    });
+    filteredMarkersLayer.setStyle(function (feature) {
+      const style = buildingStyle({
+        greenspace_distance_m: feature.getProperty('greenspace_distance_m')
+      });
+      return {
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 7,
+          strokeColor: '#ffffff',
+          strokeWeight: 2,
+          fillColor: style.fillColor,
+          fillOpacity: 0.95
+        },
+        visible: showMarkers,
+        clickable: showMarkers
+      };
+    });
+  }
+
+  map.addListener('zoom_changed', updateDisplayedBuildingScale);
+  addFeaturePopup(filteredOutlinesLayer, function (properties) {
+    return buildingPopup(properties);
+  });
+  addFeaturePopup(filteredMarkersLayer, function (properties) {
+    return buildingPopup(properties);
+  });
+
+  function buildingPopup(properties) {
+    return '<strong>Building roof outline (2016)</strong>' +
+      '<br>Roof area: ' + safeText(properties.roof_area_m2) + ' m²' +
+      '<br>Distance to mapped greenspace: ' +
+      safeText(properties.greenspace_distance_m) + ' m' +
+      '<br>Overlap with economic planning zone: ' +
+      safeText(properties.economic_zone_overlap_percent) + '%';
+  }
+
+  replaceGeoJSON(economicZoneLayer, allEconomic.features);
+  economicZoneLayer.setStyle({
+    strokeColor: '#334155',
+    strokeWeight: 1,
+    fillColor: '#94a3b8',
+    fillOpacity: 0,
+    visible: layerVisibility.economicZones,
+    clickable: layerVisibility.economicZones
+  });
+  addFeaturePopup(economicZoneLayer, function (properties) {
+    return '<strong>Economic activity planning zone</strong><br>' +
+      safeText(properties.Affectatio || 'Economic activities') +
+      '<br>This broad zone is shown for context; building outlines are mapped separately.';
+  });
+
+  replaceGeoJSON(greenLayer, greenSpaces.features);
+  greenLayer.setStyle({
+    strokeColor: '#17683c',
+    strokeWeight: 0.8,
+    fillColor: '#36a269',
+    fillOpacity: 0.38,
+    visible: layerVisibility.greenSpaces,
+    clickable: layerVisibility.greenSpaces
+  });
+  addFeaturePopup(greenLayer, function (properties) {
+    const details = [];
+    if (properties.ARRONDISSE) details.push('Borough: ' + safeText(properties.ARRONDISSE));
+    if (properties.NUM_INDEX) details.push('Index: ' + safeText(properties.NUM_INDEX));
+    if (properties.ParcPUM) details.push('PUM park designation: ' + safeText(properties.ParcPUM));
+    return '<strong>Local greenspace</strong>' +
+      (details.length ? '<br>' + details.join('<br>') : '<br>Mapped local green-space feature');
+  });
+
+  addLayerControl();
+  addAreaNavigator();
+
+  const distanceValue = document.getElementById('distance-value');
+  const filterCount = document.getElementById('filter-count');
+  const headlineCount = document.getElementById('headline-count');
+  const headlineLabel = document.getElementById('headline-label');
+  const distanceRangeForm = document.getElementById('distance-range-form');
+  const minDistanceInput = document.getElementById('distance-min');
+  const maxDistanceInput = document.getElementById('distance-max');
+  const rangeError = document.getElementById('range-error');
+
   function updateAreaNavigator(features) {
-    const select = document.getElementById('area-navigator-select');
-    const arrowButtons = document.querySelectorAll('.area-navigator-arrow');
+    const select = navigatorElements.select;
+    const arrowButtons = navigatorElements.arrowButtons;
     matchingBuildings = features.slice().sort(function (first, second) {
       return Number(first.properties.greenspace_distance_m) -
         Number(second.properties.greenspace_distance_m);
@@ -285,70 +339,64 @@ Promise.all([
       select.appendChild(option);
     });
 
-    const hasMatches = features.length > 0;
+    const hasMatches = matchingBuildings.length > 0;
     select.disabled = !hasMatches;
     arrowButtons.forEach(function (button) {
       button.disabled = !hasMatches;
     });
-    if (selectedAreaLayer) {
-      map.removeLayer(selectedAreaLayer);
-      selectedAreaLayer = null;
+    clearDataLayer(selectedAreaLayer);
+  }
+
+  function focusArea(index) {
+    const feature = matchingBuildings[index];
+    if (!feature) return;
+
+    const select = navigatorElements.select;
+    select.value = String(index);
+    clearDataLayer(selectedAreaLayer);
+    const addedFeatures = selectedAreaLayer.addGeoJson({
+      type: 'FeatureCollection',
+      features: [feature]
+    });
+    selectedAreaLayer.setStyle({
+      strokeColor: '#1769aa',
+      fillColor: '#f6d743',
+      fillOpacity: 0.45,
+      strokeWeight: 4,
+      zIndex: 10
+    });
+
+    const bounds = new google.maps.LatLngBounds();
+    addedFeatures.forEach(function (addedFeature) {
+      addedFeature.getGeometry().forEachLatLng(function (latLng) {
+        bounds.extend(latLng);
+      });
+    });
+    if (!bounds.isEmpty()) {
+      map.fitBounds(bounds, 35);
+      google.maps.event.addListenerOnce(map, 'idle', function () {
+        if (map.getZoom() > 17) map.setZoom(17);
+      });
     }
   }
 
-  // Add the filtered building layer and greenspaces to the map.
-  filteredBuildingsLayer.addTo(map);
-  updateDisplayedBuildingScale();
-  greenLayer.addTo(map);
-
-  // Layer selector.
-  L.control.layers(null, {
-    'Filtered roof outline sites': filteredBuildingsLayer,
-    'Economic planning zones (context)': economicZoneLayer,
-    'Local green spaces': greenLayer
-  }, { collapsed: false, position: 'topleft' }).addTo(map);
-
-  // Connect the distance slider to the building layer.
-  const distanceValue = document.getElementById('distance-value');
-  const filterCount = document.getElementById('filter-count');
-  const exportButton = document.getElementById('export-filtered');
-  const headlineCount = document.getElementById('headline-count');
-  const headlineLabel = document.getElementById('headline-label');
-  const distanceRangeForm = document.getElementById('distance-range-form');
-  const minDistanceInput = document.getElementById('distance-min');
-  const maxDistanceInput = document.getElementById('distance-max');
-  const rangeError = document.getElementById('range-error');
-  let activeRange = null;
-
   function updateDistanceFilter() {
     const maxDistance = Number(distanceSlider.value);
-
-    matchingBuildings = screenedBuildings.filter(function (feature) {
+    const filteredFeatures = screenedBuildings.filter(function (feature) {
       const distance = Number(feature.properties.greenspace_distance_m);
       return activeRange
         ? distance >= activeRange.min && distance <= activeRange.max
         : distance <= maxDistance;
     });
 
-    updateAreaNavigator(matchingBuildings);
-
-    filteredOutlinesLayer.clearLayers();
-    filteredOutlinesLayer.addData({
-      type: 'FeatureCollection',
-      features: matchingBuildings
-    });
-    filteredMarkersLayer.clearLayers();
-    filteredMarkersLayer.addData({
-      type: 'FeatureCollection',
-      features: matchingBuildings.map(function (feature) {
-        return markerFeatureByBuilding.get(feature);
-      })
-    });
+    updateAreaNavigator(filteredFeatures);
+    replaceGeoJSON(filteredOutlinesLayer, matchingBuildings);
+    replaceGeoJSON(filteredMarkersLayer, matchingBuildings.map(function (feature) {
+      return markerFeatureByBuilding.get(feature);
+    }));
     updateDisplayedBuildingScale();
-    exportButton.disabled = matchingBuildings.length === 0;
 
     distanceValue.textContent = maxDistance + ' m';
-
     headlineCount.textContent =
       matchingBuildings.length + ' of ' + screenedBuildings.length;
     headlineLabel.textContent = activeRange
@@ -372,7 +420,124 @@ Promise.all([
     }
   }
 
-  distanceRangeForm.addEventListener('submit', function (event) {
+  function resetMapView() {
+    const select = navigatorElements.select;
+    const panel = navigatorElements.panel;
+    const zoomButton = navigatorElements.zoomButton;
+
+    distanceSlider.value = distanceSlider.defaultValue;
+    distanceRangeForm.reset();
+    rangeError.textContent = '';
+    rangeError.hidden = true;
+    activeRange = null;
+    navigatorExpanded = false;
+    panel.hidden = true;
+    zoomButton.textContent = 'Zoom';
+    zoomButton.setAttribute('aria-expanded', 'false');
+    updateDistanceFilter();
+    select.selectedIndex = 0;
+    map.fitBounds(montrealIslandBounds);
+  }
+
+  function addAreaNavigator() {
+    const container = document.createElement('div');
+    container.className = 'area-navigator';
+    container.setAttribute('aria-label', 'Building navigator');
+    container.innerHTML =
+      '<div class="area-navigator-actions">' +
+        '<button type="button" class="area-navigator-zoom" aria-expanded="false">Zoom</button>' +
+        '<button type="button" class="area-navigator-reset" aria-label="Reset the distance filter and map view">Reset</button>' +
+      '</div>' +
+      '<div class="area-navigator-panel" hidden>' +
+        '<label class="area-navigator-label" for="area-navigator-select">Filtered areas</label>' +
+        '<select class="area-navigator-select" id="area-navigator-select" aria-label="Select a filtered economic area to zoom to"></select>' +
+        '<button type="button" class="area-navigator-arrow" aria-label="Zoom to the previous filtered economic area">‹</button>' +
+        '<button type="button" class="area-navigator-arrow" aria-label="Zoom to the next filtered economic area">›</button>' +
+      '</div>';
+    container.querySelectorAll('button, select').forEach(function (element) {
+      element.addEventListener('click', function (event) {
+        event.stopPropagation();
+      });
+    });
+    container.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+
+    const zoomButton = container.querySelector('.area-navigator-zoom');
+    const resetButton = container.querySelector('.area-navigator-reset');
+    const panel = container.querySelector('.area-navigator-panel');
+    const select = container.querySelector('.area-navigator-select');
+    const arrowButtons = container.querySelectorAll('.area-navigator-arrow');
+    navigatorElements = {
+      zoomButton: zoomButton,
+      panel: panel,
+      select: select,
+      arrowButtons: arrowButtons
+    };
+    zoomButton.addEventListener('click', function () {
+      navigatorExpanded = !navigatorExpanded;
+      panel.hidden = !navigatorExpanded;
+      zoomButton.textContent = navigatorExpanded ? 'Hide' : 'Zoom';
+      zoomButton.setAttribute('aria-expanded', String(navigatorExpanded));
+      if (navigatorExpanded && matchingBuildings.length) {
+        focusArea(Number(select.value) || 0);
+      }
+    });
+    resetButton.addEventListener('click', resetMapView);
+    select.addEventListener('change', function () {
+      focusArea(Number(select.value));
+    });
+    arrowButtons[0].addEventListener('click', function () {
+      if (matchingBuildings.length) {
+        focusArea((Number(select.value) - 1 + matchingBuildings.length) % matchingBuildings.length);
+      }
+    });
+    arrowButtons[1].addEventListener('click', function () {
+      if (matchingBuildings.length) {
+        focusArea((Number(select.value) + 1) % matchingBuildings.length);
+      }
+    });
+    map.controls[google.maps.ControlPosition.RIGHT_TOP].push(container);
+  }
+
+  function addLayerControl() {
+    const container = document.createElement('fieldset');
+    container.className = 'map-layer-control';
+    container.setAttribute('aria-label', 'Map layers');
+    container.innerHTML =
+      '<legend>Map layers</legend>' +
+      '<label><input type="checkbox" data-layer="buildings" checked> Filtered roof outlines</label>' +
+      '<label><input type="checkbox" data-layer="economicZones"> Economic planning zones</label>' +
+      '<label><input type="checkbox" data-layer="greenSpaces" checked> Local green spaces</label>';
+    container.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+    container.addEventListener('change', function (event) {
+      const input = event.target.closest('input[data-layer]');
+      if (!input) return;
+      layerVisibility[input.dataset.layer] = input.checked;
+      economicZoneLayer.setStyle({
+        strokeColor: '#334155',
+        strokeWeight: 1,
+        fillColor: '#94a3b8',
+        fillOpacity: 0,
+        visible: layerVisibility.economicZones,
+        clickable: layerVisibility.economicZones
+      });
+      greenLayer.setStyle({
+        strokeColor: '#17683c',
+        strokeWeight: 0.8,
+        fillColor: '#36a269',
+        fillOpacity: 0.38,
+        visible: layerVisibility.greenSpaces,
+        clickable: layerVisibility.greenSpaces
+      });
+      updateDisplayedBuildingScale();
+    });
+    map.controls[google.maps.ControlPosition.LEFT_TOP].push(container);
+  }
+
+  document.getElementById('distance-range-form').addEventListener('submit', function (event) {
     event.preventDefault();
     const minDistance = minDistanceInput.valueAsNumber;
     const maxDistance = maxDistanceInput.valueAsNumber;
@@ -400,77 +565,45 @@ Promise.all([
     updateDistanceFilter();
   });
 
-  function exportFilteredBuildings() {
-    const maxDistance = Number(distanceSlider.value);
-    const rangeDescription = activeRange
-      ? 'from ' + activeRange.min + ' to ' + activeRange.max + ' m'
-      : 'within ' + maxDistance + ' m';
-    const filenameDistance = activeRange
-      ? 'from-' + activeRange.min + '-to-' + activeRange.max
-      : 'within-' + maxDistance;
-    const exportData = {
-      type: 'FeatureCollection',
-      name: 'Montréal roof outlines ' + rangeDescription +
-        ' of mapped greenspace',
-      attribution: 'Building roofs: Ville de Montréal — Bâtiments 2D 2016 (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/); greenspaces: Ville de Montréal — PUM 2050 (https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050). Distances are derived from the supplied greenspace geometry.',
-      features: matchingBuildings
-    };
-    const blob = new Blob([JSON.stringify(exportData, null, 2)], {
-      type: 'application/geo+json'
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'montreal-roof-outlines-' + filenameDistance + 'm.geojson';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function () {
-      URL.revokeObjectURL(url);
-    }, 0);
-  }
-
-  function resetMapView() {
-    const select = document.getElementById('area-navigator-select');
-    const panel = document.querySelector('.area-navigator-panel');
-    const zoomButton = document.querySelector('.area-navigator-zoom');
-
-    distanceSlider.value = distanceSlider.defaultValue;
-    distanceRangeForm.reset();
-    rangeError.textContent = '';
-    rangeError.hidden = true;
-    activeRange = null;
-    navigatorExpanded = false;
-    panel.hidden = true;
-    zoomButton.textContent = 'Zoom';
-    zoomButton.setAttribute('aria-expanded', 'false');
-    updateDistanceFilter();
-    select.selectedIndex = 0;
-    map.fitBounds(montrealIslandBounds);
-  }
-
   distanceSlider.addEventListener('input', function () {
     activeRange = null;
     rangeError.textContent = '';
     rangeError.hidden = true;
     updateDistanceFilter();
   });
-  exportButton.addEventListener('click', exportFilteredBuildings);
 
-  // Apply the initial slider value.
-updateDistanceFilter();
+  updateDistanceFilter();
+  setStatus('Map data loaded.');
 
-  document.getElementById('status').textContent =
-  'Map data loaded.';
-})
-.catch(function (error) {
-  document.getElementById('status').textContent =
-    'Some map data could not be loaded. Run Notebooks/process_building_footprints.py to create the building layer, then open this page with Live Server.';
-  console.error(error);
-});
+  function getFeatureBoundsCenter(feature) {
+    const bounds = {
+      minLat: Infinity,
+      maxLat: -Infinity,
+      minLng: Infinity,
+      maxLng: -Infinity
+    };
+    function inspectCoordinates(coordinates) {
+      if (typeof coordinates[0] === 'number') {
+        bounds.minLng = Math.min(bounds.minLng, coordinates[0]);
+        bounds.maxLng = Math.max(bounds.maxLng, coordinates[0]);
+        bounds.minLat = Math.min(bounds.minLat, coordinates[1]);
+        bounds.maxLat = Math.max(bounds.maxLat, coordinates[1]);
+        return;
+      }
+      coordinates.forEach(inspectCoordinates);
+    }
+    inspectCoordinates(feature.geometry.coordinates);
+    return {
+      lat: (bounds.minLat + bounds.maxLat) / 2,
+      lng: (bounds.minLng + bounds.maxLng) / 2
+    };
+  }
+}
 
 function checkResponse(response) {
-  if (!response.ok) throw new Error('Could not load data: ' + response.url + ' (' + response.status + ')');
+  if (!response.ok) {
+    throw new Error('Could not load data: ' + response.url + ' (' + response.status + ')');
+  }
   return response.json();
 }
 
@@ -480,3 +613,5 @@ function safeText(value) {
     return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character];
   });
 }
+
+loadGoogleMapsApi();
