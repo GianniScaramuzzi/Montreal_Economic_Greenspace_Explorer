@@ -1,5 +1,6 @@
 // Map of Montréal building roof outlines, economic planning zones, and green spaces.
 let map;
+let geocoder;
 let placesLibraryPromise;
 let activePlaceSearch = 0;
 const googleMapsApiKeyPlaceholder = 'PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE';
@@ -110,7 +111,22 @@ async function initializeGoogleMap() {
   map.fitBounds(montrealIslandBounds);
 
   const infoWindow = new google.maps.InfoWindow();
-  addMemory(map);
+  const buildingFeatureBySourceId = new Map();
+  const buildingIdentificationCache = new Map();
+  const savedLocations = addMemory(map, function (sourceId) {
+    const feature = buildingFeatureBySourceId.get(String(sourceId));
+    if (!feature) return null;
+    return {
+      sourceId: feature.properties.source_id,
+      roofArea: feature.properties.roof_area_m2,
+      greenspaceDistance: feature.properties.greenspace_distance_m
+    };
+  }, function (feature) {
+    return identifyBuilding(
+      feature.properties,
+      getFeatureBoundsCenter(feature)
+    );
+  });
 
   const datasets = await Promise.all([
     fetch('../Data/intens_affect/economic_activities.geojson').then(checkResponse),
@@ -138,7 +154,13 @@ async function initializeGoogleMap() {
         coordinates: [center.lng, center.lat]
       }
     });
+    buildingFeatureBySourceId.set(
+      String(feature.properties.source_id),
+      feature
+    );
   });
+  savedLocations.setBuildingFeatures(buildings.features);
+  savedLocations.refreshNavigation();
 
   function buildingStyle(properties) {
     const distance = Number(properties.greenspace_distance_m);
@@ -191,34 +213,169 @@ async function initializeGoogleMap() {
 
   function addBuildingPopup(layer) {
     layer.addListener('click', function (event) {
+      const properties = getProperties(event.feature);
+      const location = getGoogleFeatureBoundsCenter(event.feature);
+      const building = buildingFeatureBySourceId.get(
+        String(properties.source_id)
+      );
+      const geometry = building && building.geometry;
+      if (savedLocations.selectBuilding(
+        location,
+        properties.source_id,
+        geometry
+      )) {
+        return;
+      }
       openBuildingPopup(
-        getProperties(event.feature),
+        properties,
         event.latLng,
-        getGoogleFeatureBoundsCenter(event.feature)
+        location,
+        geometry
       );
     });
   }
 
-  function openBuildingPopup(properties, position, location) {
+  function openBuildingPopup(properties, position, location, geometry) {
     const requestId = ++activePlaceSearch;
     const content = document.createElement('div');
-    content.innerHTML = buildingPopup(properties) +
-      '<br><strong>Nearby places (within 50 m)</strong><div>Searching…</div>';
+    content.className = 'building-popup';
+    const pendingAddress = document.createElement('div');
+    pendingAddress.className = 'building-popup-address';
+    pendingAddress.textContent = 'Finding address…';
+    const pendingPlaces = document.createElement('div');
+    pendingPlaces.className = 'building-popup-loading';
+    pendingPlaces.textContent = 'Searching nearby places…';
+    content.append(
+      pendingAddress,
+      pendingPlaces,
+      buildingPopup(properties, location, geometry)
+    );
     infoWindow.setContent(content);
     infoWindow.setPosition(position);
     infoWindow.open({ map: map });
 
-    searchNearbyPlaces(location).then(function (places) {
+    identifyBuilding(properties, location).then(function (identification) {
       if (requestId !== activePlaceSearch) return;
-      const results = document.createElement('div');
-      results.append(renderNearbyPlaces(places));
-      content.lastElementChild.replaceWith(results);
+      const updatedPopup = renderNearbyPlaces(
+        identification.places,
+        identification.geocodedAddress,
+        identification.geocodingFailed,
+        properties,
+        location,
+        geometry
+      );
+      content.replaceChildren(...updatedPopup.childNodes);
     }).catch(function (error) {
       if (requestId !== activePlaceSearch) return;
-      content.lastElementChild.textContent =
-        'Places search failed. Check the Places API configuration and try again.';
+      const errorPopup = renderBuildingPopupError(
+        properties,
+        'Nearby place search failed. Check the Places API configuration.',
+        location,
+        geometry
+      );
+      content.replaceChildren(...errorPopup.childNodes);
       console.error('Google Places nearby search failed:', error);
     });
+  }
+
+  function identifyBuilding(properties, location) {
+    const latitude = typeof location.lat === 'function'
+      ? location.lat()
+      : location.lat;
+    const longitude = typeof location.lng === 'function'
+      ? location.lng()
+      : location.lng;
+    const cacheKey = properties.source_id !== undefined &&
+      properties.source_id !== null
+      ? 'source:' + String(properties.source_id)
+      : 'coordinate:' + latitude.toFixed(5) + ',' +
+        longitude.toFixed(5);
+    if (buildingIdentificationCache.has(cacheKey)) {
+      return buildingIdentificationCache.get(cacheKey);
+    }
+
+    const identification = (async function () {
+      const places = await searchNearbyPlaces(location);
+      let geocodedAddress = null;
+      let geocodingFailed = false;
+      if (!places.some(hasPlacesAddress)) {
+        try {
+          geocodedAddress = await reverseGeocodeAddress(location);
+        } catch (error) {
+          geocodingFailed = true;
+          console.error('Google reverse geocoding failed:', error);
+        }
+      }
+      const addressDetails = getBuildingAddress(
+        places,
+        geocodedAddress
+      );
+      return {
+        places: places,
+        geocodedAddress: geocodedAddress,
+        geocodingFailed: geocodingFailed,
+        address: addressDetails.address,
+        addressSource: addressDetails.source
+      };
+    })();
+    buildingIdentificationCache.set(cacheKey, identification);
+    identification.catch(function () {
+      if (buildingIdentificationCache.get(cacheKey) === identification) {
+        buildingIdentificationCache.delete(cacheKey);
+      }
+    });
+    return identification;
+  }
+
+  function hasPlacesAddress(place) {
+    return typeof place.formattedAddress === 'string' &&
+      place.formattedAddress.trim().length > 0;
+  }
+
+  async function reverseGeocodeAddress(location) {
+    if (!geocoder) {
+      geocoder = new google.maps.Geocoder();
+    }
+    const response = await geocoder.geocode({ location: location });
+    if (!response || !Array.isArray(response.results)) {
+      throw new Error('Geocoding API returned an unexpected response.');
+    }
+    const streetAddresses = response.results.filter(function (candidate) {
+      if (!candidate.types || !candidate.types.includes('street_address') ||
+          !candidate.geometry || !candidate.geometry.location) {
+        return false;
+      }
+      const componentTypes = new Set();
+      (candidate.address_components || []).forEach(function (component) {
+        (component.types || []).forEach(function (type) {
+          componentTypes.add(type);
+        });
+      });
+      return componentTypes.has('street_number') &&
+        componentTypes.has('route') &&
+        typeof candidate.formatted_address === 'string' &&
+        candidate.formatted_address.trim().length > 0;
+    });
+    streetAddresses.sort(function (first, second) {
+      return distanceBetweenLocations(first.geometry.location, location) -
+        distanceBetweenLocations(second.geometry.location, location);
+    });
+    const result = streetAddresses[0];
+    return result ? result.formatted_address.trim() : null;
+  }
+
+  function distanceBetweenLocations(first, second) {
+    const toRadians = function (degrees) {
+      return degrees * Math.PI / 180;
+    };
+    const firstLatitude = toRadians(first.lat());
+    const secondLatitude = toRadians(second.lat);
+    const latitudeDelta = secondLatitude - firstLatitude;
+    const longitudeDelta = toRadians(second.lng - first.lng());
+    const haversine = Math.sin(latitudeDelta / 2) ** 2 +
+      Math.cos(firstLatitude) * Math.cos(secondLatitude) *
+      Math.sin(longitudeDelta / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(haversine));
   }
 
   async function searchNearbyPlaces(location) {
@@ -238,7 +395,7 @@ async function initializeGoogleMap() {
       ],
       locationRestriction: {
         center: location,
-        radius: 50
+        radius: 10
       },
       maxResultCount: 10,
       rankPreference: 'DISTANCE'
@@ -251,51 +408,135 @@ async function initializeGoogleMap() {
     });
   }
 
-  function renderNearbyPlaces(places) {
+  function renderNearbyPlaces(
+    places,
+    geocodedAddress,
+    geocodingFailed,
+    properties,
+    location,
+    geometry
+  ) {
     const results = document.createElement('div');
+    results.className = 'building-popup';
+    const addressDetails = getBuildingAddress(places, geocodedAddress);
+    results.append(
+      renderPopupAddress(addressDetails.address, addressDetails.source)
+    );
+
     if (!places.length) {
-      results.textContent = 'Unidentified building — no useful nearby places found.';
-      return results;
+      const empty = document.createElement('div');
+      empty.className = 'building-popup-empty';
+      empty.textContent = 'No nearby places identified within 10 m.';
+      results.append(empty);
+    } else {
+      const placeSection = document.createElement('div');
+      placeSection.className = 'building-popup-places';
+      if (places.length === 1) {
+        placeSection.append(renderNearbyPlace(places[0], true));
+      } else {
+        const heading = document.createElement('strong');
+        heading.className = 'building-popup-places-title';
+        heading.textContent = 'Unidentified – possible nearby places';
+        placeSection.append(heading);
+
+        const list = document.createElement('ul');
+        list.className = 'building-popup-place-list';
+        places.forEach(function (place) {
+          list.append(renderNearbyPlace(place, false));
+        });
+        placeSection.append(list);
+      }
+      results.append(placeSection);
     }
 
-    if (places.length === 1) {
-      const place = places[0];
-      const name = document.createElement('strong');
-      name.textContent = 'Possible nearby match (not a confirmed occupant): ' +
-        place.displayName;
-      results.append(name);
-      appendPlaceDetails(results, place);
-      return results;
+    if (geocodingFailed) {
+      const error = document.createElement('div');
+      error.className = 'building-popup-error';
+      error.textContent = 'Address lookup failed.';
+      results.append(error);
     }
-
-    const heading = document.createElement('strong');
-    heading.textContent = 'Unidentified – possible nearby places';
-    const list = document.createElement('ul');
-    places.forEach(function (place) {
-      const item = document.createElement('li');
-      const name = document.createElement('strong');
-      name.textContent = place.displayName;
-      item.append(name);
-      appendPlaceDetails(item, place);
-      list.append(item);
-    });
-    results.append(heading, list);
+    results.append(buildingPopup(properties, location, geometry));
     return results;
   }
 
-  function appendPlaceDetails(container, place) {
-    const details = [];
+  function getBuildingAddress(places, geocodedAddress) {
+    if (places.length === 1 && hasPlacesAddress(places[0])) {
+      return {
+        address: places[0].formattedAddress.trim(),
+        source: 'Places · research lead'
+      };
+    } else if (!places.some(hasPlacesAddress) && geocodedAddress) {
+      return {
+        address: geocodedAddress,
+        source: 'Address from Google Maps Geocoding · research lead'
+      };
+    }
+    return { address: null, source: null };
+  }
+
+  function renderNearbyPlace(place, possible) {
+    const item = document.createElement(possible ? 'div' : 'li');
+    item.className = 'building-popup-place';
+    const nameRow = document.createElement('div');
+    nameRow.className = 'building-popup-place-name-row';
+    const name = document.createElement('strong');
+    name.className = 'building-popup-place-name';
+    name.textContent = place.displayName;
+    nameRow.append(name);
+    if (possible) {
+      const label = document.createElement('small');
+      label.className = 'building-popup-possible';
+      label.textContent = 'Possible match';
+      nameRow.append(label);
+    }
+    item.append(nameRow);
+
     if (place.primaryTypeDisplayName) {
-      details.push(place.primaryTypeDisplayName);
+      const type = document.createElement('div');
+      type.className = 'building-popup-place-type';
+      type.textContent = place.primaryTypeDisplayName;
+      item.append(type);
     }
-    if (place.formattedAddress) {
-      details.push(place.formattedAddress);
+    return item;
+  }
+
+  function renderPopupAddress(address, source) {
+    const section = document.createElement('div');
+    section.className = 'building-popup-address';
+    if (address) {
+      section.append(createGoogleMapsAddressLink(address));
+      const sourceLabel = document.createElement('small');
+      sourceLabel.className = 'building-popup-address-source';
+      sourceLabel.textContent = source;
+      section.append(sourceLabel);
+    } else {
+      const unidentified = document.createElement('strong');
+      unidentified.textContent = 'Address unidentified.';
+      section.append(unidentified);
     }
-    if (details.length) {
-      const detail = document.createElement('div');
-      detail.textContent = details.join(' · ');
-      container.append(detail);
-    }
+    return section;
+  }
+
+  function createGoogleMapsAddressLink(address) {
+    const link = document.createElement('a');
+    link.className = 'building-popup-address-link';
+    link.href = 'https://www.google.com/maps/search/?api=1&query=' +
+      encodeURIComponent(address.trim());
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = address.trim();
+    return link;
+  }
+
+  function renderBuildingPopupError(properties, message, location, geometry) {
+    const popup = document.createElement('div');
+    popup.className = 'building-popup';
+    popup.append(renderPopupAddress(null, null));
+    const error = document.createElement('div');
+    error.className = 'building-popup-error';
+    error.textContent = message;
+    popup.append(error, buildingPopup(properties, location, geometry));
+    return popup;
   }
 
   const filteredOutlinesLayer = new google.maps.Data({ map: map });
@@ -375,14 +616,55 @@ async function initializeGoogleMap() {
   addBuildingPopup(filteredOutlinesLayer);
   addBuildingPopup(filteredMarkersLayer);
 
-  function buildingPopup(properties) {
-    return '<strong>Building roof outline (2016)</strong>' +
-      '<br>Source ID: ' + safeText(properties.source_id) +
-      '<br>Roof area: ' + safeText(properties.roof_area_m2) + ' m²' +
-      '<br>Distance to mapped greenspace: ' +
-      safeText(properties.greenspace_distance_m) + ' m' +
-      '<br>Overlap with economic planning zone: ' +
-      safeText(properties.economic_zone_overlap_percent) + '%';
+  function buildingPopup(properties, location, geometry) {
+    const summary = document.createElement('div');
+    summary.className = 'building-popup-summary';
+    summary.textContent = 'Roof area: ' + properties.roof_area_m2 +
+      ' m² · Greenspace: ' + properties.greenspace_distance_m +
+      ' m · Source ID: ' + properties.source_id;
+    const popup = document.createElement('div');
+    popup.className = 'building-popup-building';
+    popup.append(summary);
+
+    const savedLocation = savedLocations.getForBuilding(
+      properties.source_id,
+      geometry
+    );
+    if (savedLocation) {
+      const savedDetails = document.createElement('div');
+      savedDetails.className = 'building-popup-saved';
+      const savedTitle = document.createElement('strong');
+      savedTitle.className = 'building-popup-saved-title';
+      savedTitle.textContent = 'Saved location';
+      const category = document.createElement('span');
+      category.textContent = savedLocation.categoryLabel;
+      savedDetails.append(savedTitle, category);
+      if (savedLocation.note) {
+        const note = document.createElement('span');
+        note.className = 'building-popup-saved-note';
+        note.textContent = savedLocation.note;
+        savedDetails.append(note);
+      }
+      popup.append(savedDetails);
+    }
+
+    const saveButton = document.createElement('button');
+    saveButton.type = 'button';
+    saveButton.className = 'building-popup-save-button';
+    saveButton.textContent = savedLocation
+      ? 'Edit saved location'
+      : 'Add to saved locations';
+    saveButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      infoWindow.close();
+      savedLocations.openBuildingForm(
+        location,
+        properties.source_id,
+        geometry
+      );
+    });
+    popup.append(saveButton);
+    return popup;
   }
 
   replaceGeoJSON(economicZoneLayer, allEconomic.features);
@@ -487,7 +769,12 @@ async function initializeGoogleMap() {
         if (map.getZoom() > 17) map.setZoom(17);
         if (searchSelectedBuilding) {
           const center = getFeatureBoundsCenter(feature);
-          openBuildingPopup(feature.properties, center, center);
+          openBuildingPopup(
+            feature.properties,
+            center,
+            center,
+            feature.geometry
+          );
         }
       });
     }
@@ -549,6 +836,7 @@ async function initializeGoogleMap() {
     zoomButton.setAttribute('aria-expanded', 'false');
     updateDistanceFilter();
     select.selectedIndex = 0;
+    savedLocations.clearNavigationSelection();
     map.fitBounds(montrealIslandBounds);
   }
 

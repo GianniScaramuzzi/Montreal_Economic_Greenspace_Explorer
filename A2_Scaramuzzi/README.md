@@ -8,7 +8,7 @@ A city or environmental planner can explore which economic areas are closest to 
 ## How to run
 1. Open the project folder in VS Code.
 2. Open `site/google-maps-config.json` and replace the value of `"apiKey"`—currently `"PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE"`—with your restricted Maps JavaScript API key. If that local file is missing, copy `site/google-maps-config.example.json` first. The local config is ignored by Git; do not commit it. The key is necessarily visible to visitors in a browser, so keep its website and API restrictions enabled.
-3. In the same Google Cloud project, enable **Places API (New)** and allow it for this key alongside Maps JavaScript API. Places searches run only after a building roof is clicked; each search is limited to 50 m around that roof.
+3. In the same Google Cloud project, enable **Places API (New)** and **Geocoding API**. If the key is API-restricted, allow both APIs alongside Maps JavaScript API. Places searches run only after a building roof is selected and are limited to 10 m; reverse geocoding runs only when those Places results have no address.
 4. If testing locally, add the Live Server origin (for example `http://127.0.0.1:5500/*`) to the key's allowed website referrers in Google Cloud. The existing GitHub Pages restriction alone will reject local requests.
 5. Start Live Server from `site/index.html` (do not open the HTML file directly).
 6. Use the map layer controls to compare roof outlines, local green spaces, and broad economic planning zones for context.

@@ -23,7 +23,7 @@ const MEMORY = {
 // Firebase is optional; it is loaded only when a real Firebase config is supplied.
 const MEMORY_SDK = 'https://www.gstatic.com/firebasejs/12.18.0/';
 
-function addMemory(map) {
+function addMemory(map, getBuildingInfo, getBuildingIdentification) {
   const shared = !String(MEMORY.firebaseConfig.apiKey).startsWith('PASTE');
   const storageKey = MEMORY.storageKey ||
     ('geog464-memory:' + location.pathname.replace(/[^/]*$/, ''));
@@ -35,8 +35,13 @@ function addMemory(map) {
     topright: google.maps.ControlPosition.TOP_RIGHT
   };
   let points = [];
+  let buildingFeatures = [];
   let adding = false;
+  let pendingMapSelection = 0;
   let markers = [];
+  let selectedPointId = null;
+  let selectedIndex = 0;
+  let activeSavedPopup = 0;
   let myUid = 'me';
   let fb = null;
   const infoWindow = new google.maps.InfoWindow();
@@ -46,7 +51,14 @@ function addMemory(map) {
     '<button type="button" data-m="add">Add a location</button>' +
     '<div data-m="status" role="status">Loading...</div>' +
     '<ul data-m="legend"></ul>' +
-    '<button type="button" data-m="view">View saved locations</button>' +
+    '<section class="memory-navigation" aria-label="Saved location navigation">' +
+      '<div data-m="count" class="memory-navigation-count" aria-live="polite">No saved locations</div>' +
+      '<div class="memory-navigation-controls">' +
+        '<button type="button" data-m="previous">Previous</button>' +
+        '<button type="button" data-m="next">Next</button>' +
+      '</div>' +
+      '<div data-m="details" class="memory-navigation-details" aria-live="polite">No saved locations yet.</div>' +
+    '</section>' +
     '<button type="button" data-m="export">Download locations (GeoJSON)</button>';
   panel.addEventListener('click', function (event) {
     event.stopPropagation();
@@ -75,21 +87,175 @@ function addMemory(map) {
     $('[data-m="status"]').textContent = text;
   }
 
+  function markerIcon(point, selected) {
+    const category = MEMORY.categories[point.cat] || { colour: '#666' };
+    return {
+      path: google.maps.SymbolPath.CIRCLE,
+      scale: selected ? 13 : 9,
+      strokeColor: selected ? '#1f315b' : '#ffffff',
+      strokeWeight: selected ? 3 : 2,
+      fillColor: selected ? '#f3cd48' : category.colour,
+      fillOpacity: 0.95
+    };
+  }
+
+  function updateNavigation() {
+    const hasLocations = points.length > 0;
+    const hasSelection = hasLocations && selectedIndex >= 0;
+    const count = $('[data-m="count"]');
+    const details = $('[data-m="details"]');
+    $('[data-m="previous"]').disabled = !hasLocations;
+    $('[data-m="next"]').disabled = !hasLocations;
+    count.textContent = hasLocations
+      ? hasSelection
+        ? 'Location ' + (selectedIndex + 1) + ' of ' + points.length
+        : 'No location selected · ' + points.length + ' saved'
+      : 'No saved locations';
+    details.replaceChildren();
+
+    if (!hasSelection) {
+      details.textContent = hasLocations
+        ? 'Select Previous or Next to navigate.'
+        : 'No saved locations yet.';
+      return;
+    }
+
+    const point = points[selectedIndex];
+    const category = document.createElement('strong');
+    category.textContent =
+      (MEMORY.categories[point.cat] || { label: point.cat }).label;
+    const note = document.createElement('span');
+    note.textContent = point.note || '(no note)';
+    details.append(category, note);
+
+    if (point.source_id !== undefined && point.source_id !== null) {
+      const building = typeof getBuildingInfo === 'function'
+        ? getBuildingInfo(point.source_id)
+        : null;
+      const buildingInfo = document.createElement('span');
+      if (building) {
+        buildingInfo.textContent =
+          'Roof area: ' + building.roofArea + ' m² · Greenspace: ' +
+          building.greenspaceDistance + ' m · Source ID: ' +
+          building.sourceId;
+      } else {
+        buildingInfo.textContent = 'Building source ID: ' + point.source_id;
+      }
+      details.append(buildingInfo);
+    }
+  }
+
+  function updateMarkerHighlight() {
+    markers.forEach(function (marker, index) {
+      marker.setIcon(markerIcon(points[index], index === selectedIndex));
+    });
+  }
+
+  function selectLocation(index, zoom) {
+    if (!points.length) return;
+    selectedIndex = ((index % points.length) + points.length) % points.length;
+    selectedPointId = points[selectedIndex].id;
+    const point = points[selectedIndex];
+    infoWindow.close();
+    map.setCenter({ lat: point.lat, lng: point.lng });
+    if (zoom) map.setZoom(18);
+    updateMarkerHighlight();
+    updateNavigation();
+  }
+
+  function clearNavigationSelection() {
+    selectedIndex = -1;
+    selectedPointId = null;
+    updateMarkerHighlight();
+    updateNavigation();
+  }
+
   function popup(point) {
     const box = document.createElement('div');
-    const heading = document.createElement('strong');
-    heading.textContent =
-      (MEMORY.categories[point.cat] || { label: point.cat }).label;
-    const note = document.createElement('div');
-    note.textContent = point.note || '(no note)';
-    box.append(heading, note);
+    const popupId = ++activeSavedPopup;
+    const building = findBuildingForPoint(point);
+    if (building) box.className = 'memory-location-popup';
+    let addressSection;
+    let placesSection;
+
+    if (building) {
+      addressSection = document.createElement('div');
+      addressSection.className = 'building-popup-address';
+      placesSection = document.createElement('div');
+      placesSection.className = 'building-popup-places';
+      box.append(addressSection, placesSection);
+      renderSavedBuildingIdentification(
+        addressSection,
+        placesSection,
+        null
+      );
+      if (typeof getBuildingIdentification === 'function') {
+        Promise.resolve().then(function () {
+          return getBuildingIdentification(building);
+        }).then(function (identification) {
+          if (popupId !== activeSavedPopup) return;
+          renderSavedBuildingIdentification(
+            addressSection,
+            placesSection,
+            identification
+          );
+        }).catch(function (error) {
+          if (popupId !== activeSavedPopup) return;
+          renderSavedBuildingIdentification(
+            addressSection,
+            placesSection,
+            null
+          );
+          console.error('Saved building information lookup failed:', error);
+        });
+      }
+    }
+
+    const categoryLabel = (
+      MEMORY.categories[point.cat] || { label: point.cat }
+    ).label;
+    if (building) {
+      const savedDetails = document.createElement('div');
+      savedDetails.className = 'building-popup-saved';
+      const savedHeading = document.createElement('strong');
+      savedHeading.className = 'building-popup-saved-title';
+      savedHeading.textContent = 'Saved location';
+      const category = document.createElement('span');
+      category.textContent = categoryLabel;
+      savedDetails.append(savedHeading, category);
+      if (point.note) {
+        const note = document.createElement('span');
+        note.className = 'building-popup-saved-note';
+        note.textContent = point.note;
+        savedDetails.append(note);
+      }
+      const sourceIdValue = building.properties &&
+        building.properties.source_id !== undefined &&
+        building.properties.source_id !== null
+        ? building.properties.source_id
+        : point.source_id;
+      if (sourceIdValue !== undefined && sourceIdValue !== null) {
+        const sourceId = document.createElement('span');
+        sourceId.className = 'building-popup-summary';
+        sourceId.textContent = 'Source ID: ' + sourceIdValue;
+        savedDetails.append(sourceId);
+      }
+      box.append(savedDetails);
+    } else {
+      const heading = document.createElement('strong');
+      heading.textContent = categoryLabel;
+      const note = document.createElement('div');
+      note.textContent = point.note || '(no note)';
+      box.append(heading, note);
+    }
 
     if (!shared || point.uid === myUid) {
       const removeButton = document.createElement('button');
       removeButton.type = 'button';
       removeButton.textContent = 'Delete my location';
       removeButton.style.marginTop = '6px';
-      removeButton.addEventListener('click', function () {
+      removeButton.addEventListener('click', function (event) {
+        event.stopPropagation();
         removePoint(point.id);
       });
       box.append(removeButton);
@@ -97,7 +263,77 @@ function addMemory(map) {
     return box;
   }
 
+  function renderSavedBuildingIdentification(
+    addressSection,
+    placesSection,
+    identification
+  ) {
+    addressSection.replaceChildren();
+    if (identification && identification.address) {
+      const addressLink = document.createElement('a');
+      addressLink.className = 'building-popup-address-link';
+      addressLink.href = 'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent(identification.address.trim());
+      addressLink.target = '_blank';
+      addressLink.rel = 'noopener noreferrer';
+      addressLink.textContent = identification.address.trim();
+      addressSection.append(addressLink);
+      if (identification.addressSource) {
+        const source = document.createElement('small');
+        source.className = 'building-popup-address-source';
+        source.textContent = identification.addressSource;
+        addressSection.append(source);
+      }
+    } else {
+      const unidentified = document.createElement('strong');
+      unidentified.textContent = 'Address unidentified.';
+      addressSection.append(unidentified);
+    }
+
+    placesSection.replaceChildren();
+    const places = identification && Array.isArray(identification.places)
+      ? identification.places
+      : [];
+    placesSection.hidden = places.length === 0;
+    if (!places.length) return;
+
+    if (places.length > 1) {
+      const heading = document.createElement('strong');
+      heading.className = 'building-popup-places-title';
+      heading.textContent = 'Possible nearby places';
+      placesSection.append(heading);
+    }
+
+    const list = places.length > 1
+      ? document.createElement('ul')
+      : placesSection;
+    if (places.length > 1) list.className = 'building-popup-place-list';
+    places.forEach(function (place) {
+      const item = document.createElement(places.length > 1 ? 'li' : 'div');
+      item.className = 'building-popup-place';
+      const nameRow = document.createElement('div');
+      nameRow.className = 'building-popup-place-name-row';
+      const name = document.createElement('strong');
+      name.className = 'building-popup-place-name';
+      name.textContent = place.displayName;
+      const possible = document.createElement('small');
+      possible.className = 'building-popup-possible';
+      possible.textContent = 'Possible match';
+      nameRow.append(name, possible);
+      item.append(nameRow);
+      if (place.primaryTypeDisplayName) {
+        const type = document.createElement('div');
+        type.className = 'building-popup-place-type';
+        type.textContent = place.primaryTypeDisplayName;
+        item.append(type);
+      }
+      list.append(item);
+    });
+    if (places.length > 1) placesSection.append(list);
+  }
+
   function draw() {
+    const previousIndex = selectedIndex;
     markers.forEach(function (marker) {
       marker.setMap(null);
     });
@@ -108,21 +344,39 @@ function addMemory(map) {
         map: map,
         position: { lat: point.lat, lng: point.lng },
         title: category.label,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 9,
-          strokeColor: '#ffffff',
-          strokeWeight: 2,
-          fillColor: category.colour,
-          fillOpacity: 0.9
-        }
+        icon: markerIcon(point, point.id === selectedPointId),
+        clickable: !adding
       });
-      marker.addListener('click', function () {
+      marker.addListener('click', function (event) {
+        if (event.domEvent) event.domEvent.stopPropagation();
+        const index = points.findIndex(function (savedPoint) {
+          return savedPoint.id === point.id;
+        });
+        if (index !== -1) selectLocation(index, false);
         infoWindow.setContent(popup(point));
         infoWindow.open({ map: map, anchor: marker });
       });
       markers.push(marker);
     });
+    if (points.length) {
+      if (previousIndex >= 0 || selectedPointId !== null) {
+        const existingIndex = points.findIndex(function (point) {
+          return point.id === selectedPointId;
+        });
+        selectedIndex = existingIndex === -1
+          ? Math.min(previousIndex, points.length - 1)
+          : existingIndex;
+        selectedPointId = points[selectedIndex].id;
+      } else {
+        selectedIndex = -1;
+        selectedPointId = null;
+      }
+      updateMarkerHighlight();
+    } else {
+      selectedIndex = 0;
+      selectedPointId = null;
+    }
+    updateNavigation();
     status(
       (shared ? 'Shared: ' : 'Saved in this browser: ') +
       points.length + ' location' + (points.length === 1 ? '' : 's')
@@ -188,7 +442,98 @@ function addMemory(map) {
        lng >= bounds.west && lng <= bounds.east);
   }
 
-  async function addPoint(lat, lng, category, note) {
+  function pointInRing(point, ring) {
+    let contained = false;
+    for (let index = 0, previous = ring.length - 1;
+      index < ring.length;
+      previous = index, index += 1) {
+      const currentCoordinate = ring[index];
+      const previousCoordinate = ring[previous];
+      const cross =
+        (point.lng - currentCoordinate[0]) *
+          (previousCoordinate[1] - currentCoordinate[1]) -
+        (point.lat - currentCoordinate[1]) *
+          (previousCoordinate[0] - currentCoordinate[0]);
+      const onSegment = Math.abs(cross) < 1e-10 &&
+        point.lng >= Math.min(currentCoordinate[0], previousCoordinate[0]) - 1e-10 &&
+        point.lng <= Math.max(currentCoordinate[0], previousCoordinate[0]) + 1e-10 &&
+        point.lat >= Math.min(currentCoordinate[1], previousCoordinate[1]) - 1e-10 &&
+        point.lat <= Math.max(currentCoordinate[1], previousCoordinate[1]) + 1e-10;
+      if (onSegment) return true;
+
+      const crossesRing = (currentCoordinate[1] > point.lat) !==
+        (previousCoordinate[1] > point.lat);
+      if (crossesRing && point.lng <
+          (previousCoordinate[0] - currentCoordinate[0]) *
+            (point.lat - currentCoordinate[1]) /
+            (previousCoordinate[1] - currentCoordinate[1]) +
+            currentCoordinate[0]) {
+        contained = !contained;
+      }
+    }
+    return contained;
+  }
+
+  function pointInPolygon(point, rings) {
+    if (!rings.length || !pointInRing(point, rings[0])) return false;
+    return !rings.slice(1).some(function (ring) {
+      return pointInRing(point, ring);
+    });
+  }
+
+  function pointInGeometry(point, geometry) {
+    if (!geometry) return false;
+    if (geometry.type === 'Polygon') {
+      return pointInPolygon(point, geometry.coordinates);
+    }
+    if (geometry.type === 'MultiPolygon') {
+      return geometry.coordinates.some(function (polygon) {
+        return pointInPolygon(point, polygon);
+      });
+    }
+    return false;
+  }
+
+  function findBuildingForPoint(point) {
+    if (point.source_id !== undefined && point.source_id !== null) {
+      const sourceId = String(point.source_id);
+      const featureById = buildingFeatures.find(function (feature) {
+        return feature.properties &&
+          String(feature.properties.source_id) === sourceId;
+      });
+      if (featureById) return featureById;
+    }
+    return buildingFeatures.find(function (feature) {
+      return pointInGeometry(point, feature.geometry);
+    }) || null;
+  }
+
+  function findBuildingLocation(sourceId, geometry) {
+    if (sourceId === undefined || sourceId === null) return null;
+    const sourceIdText = String(sourceId);
+    return points.find(function (point) {
+      return (!shared || point.uid === myUid) &&
+        point.source_id !== undefined &&
+        String(point.source_id) === sourceIdText;
+    }) || points.find(function (point) {
+      return (!shared || point.uid === myUid) &&
+        point.source_id === undefined &&
+        pointInGeometry(point, geometry);
+    }) || null;
+  }
+
+  function getBuildingLocation(sourceId, geometry) {
+    const point = findBuildingLocation(sourceId, geometry);
+    if (!point) return null;
+    return {
+      ...point,
+      categoryLabel: (
+        MEMORY.categories[point.cat] || { label: point.cat }
+      ).label
+    };
+  }
+
+  async function addPoint(lat, lng, category, note, building, existingPoint) {
     note = (note || '').trim().slice(0, MEMORY.maxNote);
     lat = Math.round(lat * 1e5) / 1e5;
     lng = Math.round(lng * 1e5) / 1e5;
@@ -202,42 +547,71 @@ function addMemory(map) {
       return;
     }
 
+    const locationData = {
+      lat: lat,
+      lng: lng,
+      cat: category,
+      note: note,
+      uid: existingPoint ? existingPoint.uid : myUid,
+      ts: Date.now()
+    };
+    if (building && building.sourceId !== undefined &&
+        building.sourceId !== null) {
+      locationData.source_id = building.sourceId;
+    }
+
     if (shared) {
       if (!fb) {
         status('Not connected yet');
         return;
       }
       try {
-        await fb.fs.addDoc(
-          fb.fs.collection(fb.db, MEMORY.collection),
-          {
-            lat: lat,
-            lng: lng,
-            cat: category,
-            note: note,
-            uid: myUid,
-            ts: fb.fs.serverTimestamp()
-          }
-        );
+        const collection = fb.fs.collection(fb.db, MEMORY.collection);
+        const documentData = {
+          ...locationData,
+          uid: myUid,
+          ts: fb.fs.serverTimestamp()
+        };
+        if (existingPoint) {
+          await fb.fs.updateDoc(
+            fb.fs.doc(fb.db, MEMORY.collection, existingPoint.id),
+            documentData
+          );
+        } else {
+          await fb.fs.addDoc(collection, documentData);
+        }
       } catch (error) {
         status(error.code === 'permission-denied'
           ? 'The rules said no'
           : 'Not saved: ' + (error.code || error.message));
       }
     } else {
-      points.unshift({
-        id: 'p' + Date.now(),
-        lat: lat,
-        lng: lng,
-        cat: category,
-        note: note,
-        uid: 'me',
-        ts: Date.now()
-      });
+      const previousPoints = points;
+      if (existingPoint) {
+        const index = points.findIndex(function (point) {
+          return point.id === existingPoint.id;
+        });
+        if (index === -1) {
+          status('Saved location could not be found. Reload and try again.');
+          return;
+        }
+        points = points.slice();
+        points[index] = {
+          ...points[index],
+          ...locationData,
+          id: points[index].id
+        };
+      } else {
+        points.unshift({
+          id: 'p' + Date.now(),
+          ...locationData
+        });
+        selectedPointId = points[0].id;
+      }
       if (saveLocal()) {
         draw();
       } else {
-        points.shift();
+        points = previousPoints;
       }
     }
   }
@@ -267,41 +641,59 @@ function addMemory(map) {
 
   function setAdding(on) {
     adding = on;
-    $('[data-m="add"]').textContent = on
-      ? 'Now click the map (or press again to cancel)'
-      : 'Add a location';
+    pendingMapSelection += 1;
+    const addButton = $('[data-m="add"]');
+    addButton.textContent = on ? 'Cancel location selection' : 'Add a location';
+    addButton.setAttribute('aria-pressed', String(on));
     map.getDiv().style.cursor = on ? 'crosshair' : '';
+    if (on) infoWindow.close();
+    markers.forEach(function (marker) {
+      marker.setOptions({ clickable: !on });
+    });
   }
 
   $('[data-m="add"]').addEventListener('click', function () {
     setAdding(!adding);
   });
 
-  $('[data-m="view"]').addEventListener('click', function () {
-    if (!points.length) {
-      status('No saved locations yet');
-      return;
-    }
-    const bounds = new google.maps.LatLngBounds();
-    points.forEach(function (point) {
-      bounds.extend({ lat: point.lat, lng: point.lng });
-    });
-    map.fitBounds(bounds, 60);
-    google.maps.event.addListenerOnce(map, 'idle', function () {
-      if (markers.length) {
-        infoWindow.setContent(popup(points[0]));
-        infoWindow.open({ map: map, anchor: markers[0] });
-      }
-    });
+  $('[data-m="previous"]').addEventListener('click', function () {
+    selectLocation(
+      selectedIndex < 0 ? points.length - 1 : selectedIndex - 1,
+      true
+    );
   });
+
+  $('[data-m="next"]').addEventListener('click', function () {
+    selectLocation(selectedIndex < 0 ? 0 : selectedIndex + 1, true);
+  });
+
+  function selectBuilding(location, sourceId, geometry) {
+    if (!adding) return false;
+    setAdding(false);
+    openForm(location, { sourceId: sourceId, geometry: geometry });
+    return true;
+  }
+
+  function openBuildingForm(location, sourceId, geometry) {
+    openForm(location, { sourceId: sourceId, geometry: geometry });
+  }
 
   map.addListener('click', function (event) {
     if (!adding) return;
-    setAdding(false);
-    openForm(event.latLng);
+    const selectionId = ++pendingMapSelection;
+    setTimeout(function () {
+      if (!adding || selectionId !== pendingMapSelection) return;
+      setAdding(false);
+      openForm(event.latLng);
+    }, 0);
   });
 
-  function openForm(latLng) {
+  function openForm(latLng, building) {
+    const lat = typeof latLng.lat === 'function' ? latLng.lat() : latLng.lat;
+    const lng = typeof latLng.lng === 'function' ? latLng.lng() : latLng.lng;
+    const existingPoint = building
+      ? findBuildingLocation(building.sourceId, building.geometry)
+      : null;
     const form = document.createElement('form');
     const select = document.createElement('select');
     select.setAttribute('aria-label', 'What kind of location?');
@@ -312,26 +704,32 @@ function addMemory(map) {
       option.textContent = entry[1].label;
       select.append(option);
     });
+    if (existingPoint && MEMORY.categories[existingPoint.cat]) {
+      select.value = existingPoint.cat;
+    }
 
     const input = document.createElement('input');
     input.maxLength = MEMORY.maxNote;
     input.placeholder = 'Short note; no names or addresses';
     input.setAttribute('aria-label', 'Short note');
     input.style.cssText = 'display:block;margin:6px 0;width:100%';
+    input.value = existingPoint ? existingPoint.note || '' : '';
 
     const saveButton = document.createElement('button');
     saveButton.type = 'submit';
-    saveButton.textContent = 'Save';
+    saveButton.textContent = existingPoint ? 'Save changes' : 'Save';
     form.append(select, input, saveButton);
 
     form.addEventListener('submit', function (event) {
       event.preventDefault();
       infoWindow.close();
       addPoint(
-        latLng.lat(),
-        latLng.lng(),
+        lat,
+        lng,
         select.value,
-        input.value
+        input.value,
+        building,
+        existingPoint
       );
     });
 
@@ -347,18 +745,22 @@ function addMemory(map) {
     const geojson = {
       type: 'FeatureCollection',
       features: points.map(function (point) {
+        const properties = {
+          category: (
+            MEMORY.categories[point.cat] || { label: point.cat }
+          ).label,
+          note: point.note
+        };
+        if (point.source_id !== undefined) {
+          properties.source_id = point.source_id;
+        }
         return {
           type: 'Feature',
           geometry: {
             type: 'Point',
             coordinates: [point.lng, point.lat]
           },
-          properties: {
-            category: (
-              MEMORY.categories[point.cat] || { label: point.cat }
-            ).label,
-            note: point.note
-          }
+          properties: properties
         };
       })
     };
@@ -387,6 +789,14 @@ function addMemory(map) {
     },
     get shared() {
       return shared;
+    },
+    getForBuilding: getBuildingLocation,
+    selectBuilding: selectBuilding,
+    openBuildingForm: openBuildingForm,
+    refreshNavigation: updateNavigation,
+    clearNavigationSelection: clearNavigationSelection,
+    setBuildingFeatures: function (features) {
+      buildingFeatures = Array.isArray(features) ? features : [];
     }
   };
 }
