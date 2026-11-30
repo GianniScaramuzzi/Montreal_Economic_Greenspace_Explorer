@@ -1,5 +1,7 @@
 // Map of Montréal building roof outlines, economic planning zones, and green spaces.
 let map;
+let placesLibraryPromise;
+let activePlaceSearch = 0;
 const googleMapsApiKeyPlaceholder = 'PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE';
 
 const montrealIslandBounds = {
@@ -182,8 +184,118 @@ async function initializeGoogleMap() {
 
   function addFeaturePopup(layer, contentForFeature) {
     layer.addListener('click', function (event) {
+      activePlaceSearch += 1;
       showFeaturePopup(event.latLng, contentForFeature(getProperties(event.feature)));
     });
+  }
+
+  function addBuildingPopup(layer) {
+    layer.addListener('click', function (event) {
+      openBuildingPopup(
+        getProperties(event.feature),
+        event.latLng,
+        getGoogleFeatureBoundsCenter(event.feature)
+      );
+    });
+  }
+
+  function openBuildingPopup(properties, position, location) {
+    const requestId = ++activePlaceSearch;
+    const content = document.createElement('div');
+    content.innerHTML = buildingPopup(properties) +
+      '<br><strong>Nearby places (within 50 m)</strong><div>Searching…</div>';
+    infoWindow.setContent(content);
+    infoWindow.setPosition(position);
+    infoWindow.open({ map: map });
+
+    searchNearbyPlaces(location).then(function (places) {
+      if (requestId !== activePlaceSearch) return;
+      const results = document.createElement('div');
+      results.append(renderNearbyPlaces(places));
+      content.lastElementChild.replaceWith(results);
+    }).catch(function (error) {
+      if (requestId !== activePlaceSearch) return;
+      content.lastElementChild.textContent =
+        'Places search failed. Check the Places API configuration and try again.';
+      console.error('Google Places nearby search failed:', error);
+    });
+  }
+
+  async function searchNearbyPlaces(location) {
+    if (!placesLibraryPromise) {
+      placesLibraryPromise = google.maps.importLibrary('places').catch(function (error) {
+        placesLibraryPromise = null;
+        throw error;
+      });
+    }
+    const { Place } = await placesLibraryPromise;
+    const response = await Place.searchNearby({
+      fields: [
+        'displayName',
+        'formattedAddress',
+        'location',
+        'primaryTypeDisplayName'
+      ],
+      locationRestriction: {
+        center: location,
+        radius: 50
+      },
+      maxResultCount: 10,
+      rankPreference: 'DISTANCE'
+    });
+    if (!response || !Array.isArray(response.places)) {
+      throw new Error('Places API returned an unexpected response.');
+    }
+    return response.places.filter(function (place) {
+      return place && place.displayName;
+    });
+  }
+
+  function renderNearbyPlaces(places) {
+    const results = document.createElement('div');
+    if (!places.length) {
+      results.textContent = 'Unidentified building — no useful nearby places found.';
+      return results;
+    }
+
+    if (places.length === 1) {
+      const place = places[0];
+      const name = document.createElement('strong');
+      name.textContent = 'Possible nearby match (not a confirmed occupant): ' +
+        place.displayName;
+      results.append(name);
+      appendPlaceDetails(results, place);
+      return results;
+    }
+
+    const heading = document.createElement('strong');
+    heading.textContent = 'Unidentified – possible nearby places';
+    const list = document.createElement('ul');
+    places.forEach(function (place) {
+      const item = document.createElement('li');
+      const name = document.createElement('strong');
+      name.textContent = place.displayName;
+      item.append(name);
+      appendPlaceDetails(item, place);
+      list.append(item);
+    });
+    results.append(heading, list);
+    return results;
+  }
+
+  function appendPlaceDetails(container, place) {
+    const details = [];
+    if (place.primaryTypeDisplayName) {
+      details.push(place.primaryTypeDisplayName);
+    }
+    if (place.formattedAddress) {
+      details.push(place.formattedAddress);
+    }
+    if (details.length) {
+      const detail = document.createElement('div');
+      detail.textContent = details.join(' · ');
+      container.append(detail);
+    }
   }
 
   const filteredOutlinesLayer = new google.maps.Data({ map: map });
@@ -260,15 +372,12 @@ async function initializeGoogleMap() {
   }
 
   map.addListener('zoom_changed', updateDisplayedBuildingScale);
-  addFeaturePopup(filteredOutlinesLayer, function (properties) {
-    return buildingPopup(properties);
-  });
-  addFeaturePopup(filteredMarkersLayer, function (properties) {
-    return buildingPopup(properties);
-  });
+  addBuildingPopup(filteredOutlinesLayer);
+  addBuildingPopup(filteredMarkersLayer);
 
   function buildingPopup(properties) {
     return '<strong>Building roof outline (2016)</strong>' +
+      '<br>Source ID: ' + safeText(properties.source_id) +
       '<br>Roof area: ' + safeText(properties.roof_area_m2) + ' m²' +
       '<br>Distance to mapped greenspace: ' +
       safeText(properties.greenspace_distance_m) + ' m' +
@@ -347,7 +456,7 @@ async function initializeGoogleMap() {
     clearDataLayer(selectedAreaLayer);
   }
 
-  function focusArea(index) {
+  function focusArea(index, searchSelectedBuilding) {
     const feature = matchingBuildings[index];
     if (!feature) return;
 
@@ -376,6 +485,10 @@ async function initializeGoogleMap() {
       map.fitBounds(bounds, 35);
       google.maps.event.addListenerOnce(map, 'idle', function () {
         if (map.getZoom() > 17) map.setZoom(17);
+        if (searchSelectedBuilding) {
+          const center = getFeatureBoundsCenter(feature);
+          openBuildingPopup(feature.properties, center, center);
+        }
       });
     }
   }
@@ -485,16 +598,19 @@ async function initializeGoogleMap() {
     });
     resetButton.addEventListener('click', resetMapView);
     select.addEventListener('change', function () {
-      focusArea(Number(select.value));
+      focusArea(Number(select.value), true);
     });
     arrowButtons[0].addEventListener('click', function () {
       if (matchingBuildings.length) {
-        focusArea((Number(select.value) - 1 + matchingBuildings.length) % matchingBuildings.length);
+        focusArea(
+          (Number(select.value) - 1 + matchingBuildings.length) % matchingBuildings.length,
+          true
+        );
       }
     });
     arrowButtons[1].addEventListener('click', function () {
       if (matchingBuildings.length) {
-        focusArea((Number(select.value) + 1) % matchingBuildings.length);
+        focusArea((Number(select.value) + 1) % matchingBuildings.length, true);
       }
     });
     map.controls[google.maps.ControlPosition.RIGHT_TOP].push(container);
@@ -597,6 +713,15 @@ async function initializeGoogleMap() {
       lat: (bounds.minLat + bounds.maxLat) / 2,
       lng: (bounds.minLng + bounds.maxLng) / 2
     };
+  }
+
+  function getGoogleFeatureBoundsCenter(feature) {
+    const bounds = new google.maps.LatLngBounds();
+    feature.getGeometry().forEachLatLng(function (latLng) {
+      bounds.extend(latLng);
+    });
+    const center = bounds.getCenter();
+    return { lat: center.lat(), lng: center.lng() };
   }
 }
 

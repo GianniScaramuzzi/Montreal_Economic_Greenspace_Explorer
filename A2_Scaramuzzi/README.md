@@ -8,13 +8,14 @@ A city or environmental planner can explore which economic areas are closest to 
 ## How to run
 1. Open the project folder in VS Code.
 2. Open `site/google-maps-config.json` and replace the value of `"apiKey"`—currently `"PASTE_YOUR_RESTRICTED_GOOGLE_MAPS_API_KEY_HERE"`—with your restricted Maps JavaScript API key. If that local file is missing, copy `site/google-maps-config.example.json` first. The local config is ignored by Git; do not commit it. The key is necessarily visible to visitors in a browser, so keep its website and API restrictions enabled.
-3. If testing locally, add the Live Server origin (for example `http://127.0.0.1:5500/*`) to the key's allowed website referrers in Google Cloud. The existing GitHub Pages restriction alone will reject local requests.
-4. Start Live Server from `site/index.html` (do not open the HTML file directly).
-5. Use the map layer controls to compare roof outlines, local green spaces, and broad economic planning zones for context.
-6. Click a mapped feature to see its greenspace distance and overlap with an economic planning zone.
-7. Use the maximum-distance slider or enter a minimum and maximum from 0–250 m and apply the range. Applying a range replaces the slider filter; moving the slider switches back.
-8. Choose **Add a location** to save a roof-outline location for later investigation. Add a short note and save.
-9. Choose **View saved locations** to fit the map to all remembered locations and open the first saved popup. Saved locations remain in this browser after reload and can be deleted or exported as GeoJSON.
+3. In the same Google Cloud project, enable **Places API (New)** and allow it for this key alongside Maps JavaScript API. Places searches run only after a building roof is clicked; each search is limited to 50 m around that roof.
+4. If testing locally, add the Live Server origin (for example `http://127.0.0.1:5500/*`) to the key's allowed website referrers in Google Cloud. The existing GitHub Pages restriction alone will reject local requests.
+5. Start Live Server from `site/index.html` (do not open the HTML file directly).
+6. Use the map layer controls to compare roof outlines, local green spaces, and broad economic planning zones for context.
+7. Click a roof outline or its zoomed-out marker to see its details and nearby-place suggestions. Suggestions are possibilities only, not confirmation that a place occupies that building.
+8. Use the maximum-distance slider or enter a minimum and maximum from 0–250 m and apply the range. Applying a range replaces the slider filter; moving the slider switches back.
+9. Choose **Add a location** to save a roof-outline location for later investigation. Add a short note and save.
+10. Choose **View saved locations** to fit the map to all remembered locations and open the first saved popup. Saved locations remain in this browser after reload and can be deleted or exported as GeoJSON.
 
 ## GitHub Pages deployment
 The Pages workflow publishes `A2_Scaramuzzi/site` and `A2_Scaramuzzi/Data` at their existing paths, and generates `site/google-maps-config.json` only in the deployment artifact. Before the first deployment:
