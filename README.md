@@ -1,9 +1,51 @@
-# Economic Areas Near Greenspace for Green Rehabilitation
+## Project overview
 
-**Live interactive map:** (https://gianniscaramuzzi.github.io/geog464-project/A2_Scaramuzzi/site/)
+The Montréal Building and Greenspace Explorer is an interactive web mapping application that allows users to explore building rooftops in relation to local greenspaces and economic planning zones for potential greenspace rehabilitation.
 
-This map identifies Montréal economic-activity areas that are located near mapped greenspaces so planners can prioritize possible locations for green rehabilitation and other urban greening interventions.
+The project aims to make geographic information about Montréal's urban environment easier to explore. Users can investigate buildings, examine their proximity to greenspaces, view nearby places, and save locations of interest.
 
-## Map purpose
-The map highlights where economic areas are closest to existing greenspace, helping to identify likely candidate sites for green rehabilitation projects and access-to-nature improvements.
+**Live application:** https://gianniscaramuzzi.github.io/geog464-project/A2_Scaramuzzi/site/
 
+**GitHub repository:** https://github.com/gianniscaramuzzi/geog464-project
+
+## Data sources
+
+All three geographic datasets are published by the Ville de Montréal under the Creative Commons Attribution 4.0 International licence (CC BY 4.0).
+
+- **Building footprints (2016):** [Bâtiments – Données Québec](https://donnees.montreal.ca/dataset/batiment-2d)
+- **Economic planning zones:** [PUM 2050 – Land-use and urban intensification](https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050)
+- **Local greenspaces:** [PUM 2050 – Local green space GeoJSON](https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050)
+
+The datasets are processed using Python and combined for spatial analysis. The building footprints are transformed from EPSG:2950 to EPSG:32188, which is used as the common analysis coordinate system.
+
+The analysis calculates rooftop areas, building overlap with economic zones, and distances to nearby greenspaces. The resulting data is exported as GeoJSON for the web application.
+
+
+## Implementation and design
+
+The application uses Python for geographic data processing and HTML, CSS and JavaScript for the interactive website. Google Maps JavaScript API provides the map, while Google Places API (New) retrieves nearby place information when a building is selected.
+
+Users can:
+- Explore building rooftop outlines and geographic layers.
+- Filter buildings by distance to greenspaces.
+- Navigate between buildings and view their information.
+- Investigate nearby places as possible identification leads.
+- Save locations with personal notes.
+
+Nearby businesses are presented as research leads, not confirmed building occupants. This avoids making unsupported assumptions about building identification.
+
+## Stored user data
+
+Saved locations, categories and notes are stored in the browser's localStorage. They remain specific to the browser and device and are not automatically synchronized between users or devices.
+
+Resetting the map does not delete saved locations. Google Places information is not permanently stored in the project's geographic datasets or saved-location records.
+
+## Limitations
+
+Building identification is not always possible, and nearby Places results do not guarantee that a business occupies a selected building, rather a research lead. Saved locations are browser-specific, and the application depends on Google Maps and Places services.
+
+## AI disclosure
+
+ChatGPT (OpenAI, GPT-6) and GitHub Copilot in Visual Studio Code were used as development assistants. They helped with planning, programming, debugging, understanding geographic concepts, and improving documentation.
+
+AI-generated suggestions were reviewed and adapted to the project's requirements rather than accepted automatically. Development decisions remained the student's responsibility. Results were checked through code review, Python and JavaScript validation, geographic data checks, application testing, and deployment verification.
