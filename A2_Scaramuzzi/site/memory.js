@@ -37,6 +37,7 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
   let points = [];
   let buildingFeatures = [];
   let adding = false;
+  let localStorageLoadFailed = false;
   let pendingMapSelection = 0;
   let markers = [];
   let selectedPointId = null;
@@ -300,7 +301,7 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
     if (places.length > 1) {
       const heading = document.createElement('strong');
       heading.className = 'building-popup-places-title';
-      heading.textContent = 'Possible nearby places';
+      heading.textContent = 'Possible nearby businesses';
       placesSection.append(heading);
     }
 
@@ -318,7 +319,7 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
       name.textContent = place.displayName;
       const possible = document.createElement('small');
       possible.className = 'building-popup-possible';
-      possible.textContent = 'Possible match';
+      possible.textContent = 'Possible nearby business';
       nameRow.append(name, possible);
       item.append(nameRow);
       if (place.primaryTypeDisplayName) {
@@ -385,14 +386,27 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
 
   function loadLocal() {
     try {
-      points = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      const savedPoints = localStorage.getItem(storageKey);
+      points = savedPoints === null ? [] : JSON.parse(savedPoints);
+      if (!Array.isArray(points)) {
+        throw new Error('Saved locations must be a JSON array.');
+      }
     } catch (error) {
       points = [];
+      localStorageLoadFailed = true;
+      console.error('Could not load saved locations from browser storage:', error);
     }
     draw();
+    if (localStorageLoadFailed) {
+      status('Warning: saved locations could not be loaded; stored data was not changed.');
+    }
   }
 
   function saveLocal() {
+    if (localStorageLoadFailed) {
+      status('Saved locations could not be loaded; storage was not changed.');
+      return false;
+    }
     try {
       localStorage.setItem(storageKey, JSON.stringify(points));
       return true;
@@ -497,11 +511,10 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
   function findBuildingForPoint(point) {
     if (point.source_id !== undefined && point.source_id !== null) {
       const sourceId = String(point.source_id);
-      const featureById = buildingFeatures.find(function (feature) {
+      return buildingFeatures.find(function (feature) {
         return feature.properties &&
           String(feature.properties.source_id) === sourceId;
-      });
-      if (featureById) return featureById;
+      }) || null;
     }
     return buildingFeatures.find(function (feature) {
       return pointInGeometry(point, feature.geometry);
@@ -793,6 +806,9 @@ function addMemory(map, getBuildingInfo, getBuildingIdentification) {
     getForBuilding: getBuildingLocation,
     selectBuilding: selectBuilding,
     openBuildingForm: openBuildingForm,
+    closePopup: function () {
+      infoWindow.close();
+    },
     refreshNavigation: updateNavigation,
     clearNavigationSelection: clearNavigationSelection,
     setBuildingFeatures: function (features) {

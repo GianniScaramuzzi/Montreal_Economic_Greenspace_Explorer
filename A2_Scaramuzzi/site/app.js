@@ -42,6 +42,171 @@ function convertGeoJSON(data) {
   return converted;
 }
 
+function polygonContainsPoint(point, rings) {
+  let inside = false;
+  rings.forEach(function (ring) {
+    for (let index = 0, previous = ring.length - 1;
+      index < ring.length;
+      previous = index, index += 1) {
+      const first = ring[index];
+      const second = ring[previous];
+      if ((first[1] > point[1]) !== (second[1] > point[1]) &&
+          point[0] < (second[0] - first[0]) *
+            (point[1] - first[1]) / (second[1] - first[1]) + first[0]) {
+        inside = !inside;
+      }
+    }
+  });
+  return inside;
+}
+
+function findPolygonInteriorPoint(rings) {
+  if (!Array.isArray(rings) || !rings.length) return null;
+  const yValues = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const ring of rings) {
+    if (!Array.isArray(ring) || ring.length < 4) return null;
+    for (let index = 0; index < ring.length; index += 1) {
+      const coordinate = ring[index];
+      if (!Array.isArray(coordinate) ||
+          !Number.isFinite(coordinate[0]) ||
+          !Number.isFinite(coordinate[1])) {
+        return null;
+      }
+      yValues.push(coordinate[1]);
+      minY = Math.min(minY, coordinate[1]);
+      maxY = Math.max(maxY, coordinate[1]);
+    }
+  }
+
+  const uniqueYValues = Array.from(new Set(yValues)).sort(function (first, second) {
+    return first - second;
+  });
+  if (uniqueYValues.length < 2) return null;
+  const scanlines = [];
+  for (let index = 1; index < uniqueYValues.length; index += 1) {
+    scanlines.push((uniqueYValues[index - 1] + uniqueYValues[index]) / 2);
+  }
+  const middleY = (minY + maxY) / 2;
+  scanlines.sort(function (first, second) {
+    return Math.abs(first - middleY) - Math.abs(second - middleY);
+  });
+
+  for (const latitude of scanlines) {
+    const intersections = [];
+    rings.forEach(function (ring) {
+      for (let index = 1; index < ring.length; index += 1) {
+        const first = ring[index - 1];
+        const second = ring[index];
+        if ((first[1] > latitude) !== (second[1] > latitude)) {
+          intersections.push(
+            first[0] + (latitude - first[1]) *
+              (second[0] - first[0]) / (second[1] - first[1])
+          );
+        }
+      }
+    });
+    intersections.sort(function (first, second) {
+      return first - second;
+    });
+    // Paired crossings apply the even-odd rule to the outer ring and holes.
+    for (let index = 1; index < intersections.length; index += 2) {
+      const point = [
+        (intersections[index - 1] + intersections[index]) / 2,
+        latitude
+      ];
+      if (intersections[index] > intersections[index - 1] &&
+          polygonContainsPoint(point, rings)) {
+        return point;
+      }
+    }
+  }
+  return null;
+}
+
+function getProperSegmentIntersection(first, second, third, fourth) {
+  const firstDeltaX = second[0] - first[0];
+  const firstDeltaY = second[1] - first[1];
+  const secondDeltaX = fourth[0] - third[0];
+  const secondDeltaY = fourth[1] - third[1];
+  const denominator = firstDeltaX * secondDeltaY -
+    firstDeltaY * secondDeltaX;
+  if (Math.abs(denominator) < 1e-12) return false;
+
+  const offsetX = third[0] - first[0];
+  const offsetY = third[1] - first[1];
+  const firstRatio = (offsetX * secondDeltaY -
+    offsetY * secondDeltaX) / denominator;
+  const secondRatio = (offsetX * firstDeltaY -
+    offsetY * firstDeltaX) / denominator;
+  const tolerance = 1e-9;
+  return firstRatio > tolerance && firstRatio < 1 - tolerance &&
+    secondRatio > tolerance && secondRatio < 1 - tolerance;
+}
+
+function findRingSelfIntersections(ring) {
+  const intersections = [];
+  const segmentCount = ring.length - 1;
+  for (let first = 0; first < segmentCount; first += 1) {
+    for (let second = first + 1; second < segmentCount; second += 1) {
+      if (second === first + 1 ||
+          (first === 0 && second === segmentCount - 1)) {
+        continue;
+      }
+      if (getProperSegmentIntersection(
+        ring[first],
+        ring[first + 1],
+        ring[second],
+        ring[second + 1]
+      )) {
+        intersections.push([first, second]);
+      }
+    }
+  }
+  return intersections;
+}
+
+function repairSelfIntersectingPolygon(geometry) {
+  if (!geometry || geometry.type !== 'Polygon' ||
+      geometry.coordinates.length !== 1) {
+    return null;
+  }
+  const ring = geometry.coordinates[0];
+  const intersections = findRingSelfIntersections(ring);
+  if (intersections.length !== 1) return null;
+  const firstSegment = intersections[0][0];
+  const secondSegment = intersections[0][1];
+  // The known invalid roof has one crossing separated by a single vertex.
+  if (secondSegment !== firstSegment + 2) return null;
+
+  const candidateVertices = [firstSegment + 1, secondSegment];
+  for (const vertexIndex of candidateVertices) {
+    if (vertexIndex <= 0 || vertexIndex >= ring.length - 1) continue;
+    const repairedRing = ring.slice();
+    repairedRing.splice(vertexIndex, 1);
+    if (!findRingSelfIntersections(repairedRing).length) {
+      return {
+        type: 'Polygon',
+        coordinates: [repairedRing]
+      };
+    }
+  }
+  return null;
+}
+
+function getBuildingRepresentativePoint(feature) {
+  let geometry = feature.geometry;
+  let repaired = false;
+  if (String(feature.properties.source_id) === '115604') {
+    geometry = repairSelfIntersectingPolygon(geometry);
+    if (!geometry) return null;
+    repaired = true;
+  }
+  const point = findPolygonInteriorPoint(geometry.coordinates);
+  return point ? { point: point, repaired: repaired } : null;
+}
+
 function setStatus(message) {
   document.getElementById('status').textContent = message;
 }
@@ -112,6 +277,9 @@ async function initializeGoogleMap() {
 
   const infoWindow = new google.maps.InfoWindow();
   const buildingFeatureBySourceId = new Map();
+  const sourceBuildingFeatureBySourceId = new Map();
+  const convertedBuildingFeatureBySourceId = new Map();
+  const buildingSearchLocationBySourceId = new Map();
   const buildingIdentificationCache = new Map();
   const savedLocations = addMemory(map, function (sourceId) {
     const feature = buildingFeatureBySourceId.get(String(sourceId));
@@ -122,10 +290,7 @@ async function initializeGoogleMap() {
       greenspaceDistance: feature.properties.greenspace_distance_m
     };
   }, function (feature) {
-    return identifyBuilding(
-      feature.properties,
-      getFeatureBoundsCenter(feature)
-    );
+    return identifyBuilding(feature.properties);
   });
 
   const datasets = await Promise.all([
@@ -136,6 +301,14 @@ async function initializeGoogleMap() {
   const allEconomic = convertGeoJSON(datasets[0]);
   const greenSpaces = convertGeoJSON(datasets[1]);
   const buildings = convertGeoJSON(datasets[2]);
+  datasets[2].features.forEach(function (sourceFeature, index) {
+    const sourceId = String(sourceFeature.properties.source_id);
+    sourceBuildingFeatureBySourceId.set(sourceId, sourceFeature);
+    convertedBuildingFeatureBySourceId.set(
+      sourceId,
+      buildings.features[index]
+    );
+  });
   const distanceSlider = document.getElementById('distance-slider');
   const maxScreeningDistance = Number(distanceSlider.max);
   const screenedBuildings = buildings.features.filter(function (feature) {
@@ -254,7 +427,7 @@ async function initializeGoogleMap() {
     infoWindow.setPosition(position);
     infoWindow.open({ map: map });
 
-    identifyBuilding(properties, location).then(function (identification) {
+    identifyBuilding(properties).then(function (identification) {
       if (requestId !== activePlaceSearch) return;
       const updatedPopup = renderNearbyPlaces(
         identification.places,
@@ -278,13 +451,10 @@ async function initializeGoogleMap() {
     });
   }
 
-  function identifyBuilding(properties, location) {
-    const latitude = typeof location.lat === 'function'
-      ? location.lat()
-      : location.lat;
-    const longitude = typeof location.lng === 'function'
-      ? location.lng()
-      : location.lng;
+  function identifyBuilding(properties) {
+    const location = getBuildingSearchLocation(properties.source_id);
+    const latitude = location.lat;
+    const longitude = location.lng;
     const cacheKey = properties.source_id !== undefined &&
       properties.source_id !== null
       ? 'source:' + String(properties.source_id)
@@ -298,7 +468,7 @@ async function initializeGoogleMap() {
       const places = await searchNearbyPlaces(location);
       let geocodedAddress = null;
       let geocodingFailed = false;
-      if (!places.some(hasPlacesAddress)) {
+      if (places.length !== 1 || !hasPlacesAddress(places[0])) {
         try {
           geocodedAddress = await reverseGeocodeAddress(location);
         } catch (error) {
@@ -325,6 +495,58 @@ async function initializeGoogleMap() {
       }
     });
     return identification;
+  }
+
+  function getBuildingSearchLocation(sourceId) {
+    const key = String(sourceId);
+    if (buildingSearchLocationBySourceId.has(key)) {
+      return buildingSearchLocationBySourceId.get(key);
+    }
+    const sourceFeature = sourceBuildingFeatureBySourceId.get(key);
+    const convertedFeature = convertedBuildingFeatureBySourceId.get(key);
+    if (!sourceFeature || !convertedFeature) {
+      throw new Error('No roof geometry is available for source_id ' + key + '.');
+    }
+
+    const representative = getBuildingRepresentativePoint(sourceFeature);
+    let projectionError = null;
+    if (representative) {
+      try {
+        const [longitude, latitude] = proj4(
+          'EPSG:32188',
+          'EPSG:4326',
+          representative.point
+        );
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+          const location = { lat: latitude, lng: longitude };
+          buildingSearchLocationBySourceId.set(key, location);
+          if (representative.repaired) {
+            console.info(
+              'Repaired invalid roof geometry in memory for source_id ' + key + '.'
+            );
+          }
+          return location;
+        }
+      } catch (error) {
+        projectionError = error;
+      }
+    }
+
+    const fallback = getFeatureBoundsCenter(convertedFeature);
+    if (projectionError) {
+      console.warn(
+        'Using the bounding-box centre for Places search for source_id ' +
+          key + ': the interior point could not be projected.',
+        projectionError
+      );
+    } else {
+      console.warn(
+        'Using the bounding-box centre for Places search for source_id ' +
+          key + ': no valid interior point could be calculated.'
+      );
+    }
+    buildingSearchLocationBySourceId.set(key, fallback);
+    return fallback;
   }
 
   function hasPlacesAddress(place) {
@@ -436,7 +658,7 @@ async function initializeGoogleMap() {
       } else {
         const heading = document.createElement('strong');
         heading.className = 'building-popup-places-title';
-        heading.textContent = 'Unidentified – possible nearby places';
+        heading.textContent = 'Possible nearby businesses';
         placeSection.append(heading);
 
         const list = document.createElement('ul');
@@ -465,7 +687,7 @@ async function initializeGoogleMap() {
         address: places[0].formattedAddress.trim(),
         source: 'Places · research lead'
       };
-    } else if (!places.some(hasPlacesAddress) && geocodedAddress) {
+    } else if (geocodedAddress) {
       return {
         address: geocodedAddress,
         source: 'Address from Google Maps Geocoding · research lead'
@@ -486,7 +708,7 @@ async function initializeGoogleMap() {
     if (possible) {
       const label = document.createElement('small');
       label.className = 'building-popup-possible';
-      label.textContent = 'Possible match';
+      label.textContent = 'Possible nearby business';
       nameRow.append(label);
     }
     item.append(nameRow);
@@ -554,6 +776,9 @@ async function initializeGoogleMap() {
   let matchingBuildings = [];
   let navigatorExpanded = false;
   let navigatorElements;
+  let areaFocusSequence = 0;
+  let areaFocusMaxZoom;
+  let areaFocusMaxZoomActive = false;
 
   function clearDataLayer(layer) {
     const features = [];
@@ -754,6 +979,7 @@ async function initializeGoogleMap() {
       fillColor: '#f6d743',
       fillOpacity: 0.45,
       strokeWeight: 4,
+      clickable: false,
       zIndex: 10
     });
 
@@ -764,9 +990,20 @@ async function initializeGoogleMap() {
       });
     });
     if (!bounds.isEmpty()) {
+      const focusSequence = ++areaFocusSequence;
+      if (!areaFocusMaxZoomActive) {
+        areaFocusMaxZoom = map.get('maxZoom');
+        areaFocusMaxZoomActive = true;
+      }
+      const maxZoom =
+        typeof areaFocusMaxZoom === 'number'
+          ? Math.min(areaFocusMaxZoom, 17)
+          : 17;
+      map.setOptions({ maxZoom: maxZoom });
       map.fitBounds(bounds, 35);
       google.maps.event.addListenerOnce(map, 'idle', function () {
-        if (map.getZoom() > 17) map.setZoom(17);
+        if (focusSequence !== areaFocusSequence) return;
+        restoreAreaFocusMaxZoom();
         if (searchSelectedBuilding) {
           const center = getFeatureBoundsCenter(feature);
           openBuildingPopup(
@@ -778,6 +1015,14 @@ async function initializeGoogleMap() {
         }
       });
     }
+  }
+
+  function restoreAreaFocusMaxZoom() {
+    if (!areaFocusMaxZoomActive) return;
+    map.setOptions({
+      maxZoom: areaFocusMaxZoom == null ? null : areaFocusMaxZoom
+    });
+    areaFocusMaxZoomActive = false;
   }
 
   function updateDistanceFilter() {
@@ -825,6 +1070,8 @@ async function initializeGoogleMap() {
     const panel = navigatorElements.panel;
     const zoomButton = navigatorElements.zoomButton;
 
+    areaFocusSequence += 1;
+    restoreAreaFocusMaxZoom();
     distanceSlider.value = distanceSlider.defaultValue;
     distanceRangeForm.reset();
     rangeError.textContent = '';
@@ -836,6 +1083,8 @@ async function initializeGoogleMap() {
     zoomButton.setAttribute('aria-expanded', 'false');
     updateDistanceFilter();
     select.selectedIndex = 0;
+    infoWindow.close();
+    savedLocations.closePopup();
     savedLocations.clearNavigationSelection();
     map.fitBounds(montrealIslandBounds);
   }
