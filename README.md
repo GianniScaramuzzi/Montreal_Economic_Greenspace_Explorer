@@ -4,9 +4,9 @@ The Montréal Building and Greenspace Explorer is an interactive web mapping app
 
 The project aims to make geographic information about Montréal's urban environment easier to explore. Users can investigate buildings, examine their proximity to greenspaces, view nearby places, and save locations of interest.
 
-**Live application:** https://gianniscaramuzzi.github.io/geog464-project/A2_Scaramuzzi/site/
+**Live application:** https://gianniscaramuzzi.github.io/Montreal_Economic_Greenspace_Explorer /CurrentBuild/site/
 
-**GitHub repository:** https://github.com/gianniscaramuzzi/geog464-project
+**GitHub repository:** https://github.com/gianniscaramuzzi/Montreal_Economic_Greenspace_Explorer
 
 ## Data sources
 
