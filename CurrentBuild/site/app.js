@@ -44,12 +44,24 @@ function convertGeoJSON(data) {
 
 function polygonContainsPoint(point, rings) {
   let inside = false;
+  let onBoundary = false;
   rings.forEach(function (ring) {
     for (let index = 0, previous = ring.length - 1;
       index < ring.length;
       previous = index, index += 1) {
       const first = ring[index];
       const second = ring[previous];
+      const crossProduct = (point[1] - first[1]) *
+        (second[0] - first[0]) - (point[0] - first[0]) *
+        (second[1] - first[1]);
+      if (Math.abs(crossProduct) < 1e-10 &&
+          point[0] >= Math.min(first[0], second[0]) - 1e-10 &&
+          point[0] <= Math.max(first[0], second[0]) + 1e-10 &&
+          point[1] >= Math.min(first[1], second[1]) - 1e-10 &&
+          point[1] <= Math.max(first[1], second[1]) + 1e-10) {
+        onBoundary = true;
+        return;
+      }
       if ((first[1] > point[1]) !== (second[1] > point[1]) &&
           point[0] < (second[0] - first[0]) *
             (point[1] - first[1]) / (second[1] - first[1]) + first[0]) {
@@ -57,7 +69,7 @@ function polygonContainsPoint(point, rings) {
       }
     }
   });
-  return inside;
+  return onBoundary || inside;
 }
 
 function findPolygonInteriorPoint(rings) {
@@ -123,6 +135,68 @@ function findPolygonInteriorPoint(rings) {
     }
   }
   return null;
+}
+
+function getPolygonArea(rings) {
+  return Math.abs(rings.reduce(function (area, ring, ringIndex) {
+    let ringArea = 0;
+    for (let index = 1; index < ring.length; index += 1) {
+      ringArea += ring[index - 1][0] * ring[index][1] -
+        ring[index][0] * ring[index - 1][1];
+    }
+    return area + (ringIndex === 0 ? 1 : -1) * Math.abs(ringArea / 2);
+  }, 0));
+}
+
+function getFeatureInteriorPoint(feature) {
+  const geometry = feature.geometry;
+  const polygons = geometry.type === 'Polygon'
+    ? [geometry.coordinates]
+    : geometry.type === 'MultiPolygon'
+      ? geometry.coordinates
+      : [];
+  let largestPolygon = null;
+  let largestArea = -1;
+  polygons.forEach(function (polygon) {
+    const area = getPolygonArea(polygon);
+    if (area > largestArea) {
+      largestArea = area;
+      largestPolygon = polygon;
+    }
+  });
+  return largestPolygon ? findPolygonInteriorPoint(largestPolygon) : null;
+}
+
+function polygonGeometryContainsPoint(point, geometry) {
+  const polygons = geometry.type === 'Polygon'
+    ? [geometry.coordinates]
+    : geometry.type === 'MultiPolygon'
+      ? geometry.coordinates
+      : [];
+  return polygons.some(function (polygon) {
+    return polygonContainsPoint(point, polygon);
+  });
+}
+
+function getGeometryBounds(geometry) {
+  const bounds = {
+    minLat: Infinity,
+    maxLat: -Infinity,
+    minLng: Infinity,
+    maxLng: -Infinity
+  };
+  function inspectCoordinates(coordinates) {
+    if (typeof coordinates[0] === 'number') {
+      bounds.minLng = Math.min(bounds.minLng, coordinates[0]);
+      bounds.maxLng = Math.max(bounds.maxLng, coordinates[0]);
+      bounds.minLat = Math.min(bounds.minLat, coordinates[1]);
+      bounds.maxLat = Math.max(bounds.maxLat, coordinates[1]);
+      return;
+    }
+    coordinates.forEach(inspectCoordinates);
+  }
+  inspectCoordinates(geometry.coordinates);
+  return bounds;
 }
 
 function getProperSegmentIntersection(first, second, third, fourth) {
@@ -296,11 +370,65 @@ async function initializeGoogleMap() {
   const datasets = await Promise.all([
     fetch('../Data/intens_affect/economic_activities.geojson').then(checkResponse),
     fetch('../Data/affect_espacevertlocal/affect_espacevertlocal.json').then(checkResponse),
-    fetch('../Data/buildings/building_footprints_in_economic_zones.geojson').then(checkResponse)
+    fetch('../Data/buildings/building_footprints_in_economic_zones.geojson').then(checkResponse),
+    fetch('../Data/limites-administratives-agglomeration.geojson').then(checkResponse)
   ]);
   const allEconomic = convertGeoJSON(datasets[0]);
   const greenSpaces = convertGeoJSON(datasets[1]);
   const buildings = convertGeoJSON(datasets[2]);
+  const boroughs = datasets[3].features
+    .filter(function (feature) {
+      return feature.properties.TYPE === 'Arrondissement';
+    })
+    .sort(function (first, second) {
+      return first.properties.NOM.localeCompare(second.properties.NOM, 'en');
+    })
+    .map(function (feature) {
+      return {
+        id: String(feature.properties.CODEID),
+        name: feature.properties.NOM,
+        feature: feature,
+        bounds: getGeometryBounds(feature.geometry)
+      };
+    });
+  if (boroughs.length !== 19) {
+    throw new Error('Expected 19 Montréal boroughs in the administrative boundaries dataset.');
+  }
+
+  function assignFeaturesToBoroughs(features) {
+    const assignments = new Map(boroughs.map(function (borough) {
+      return [borough.id, []];
+    }));
+    features.forEach(function (feature) {
+      const point = getFeatureInteriorPoint(feature);
+      if (!point) {
+        throw new Error('Could not find an interior point for a mapped feature.');
+      }
+      const borough = boroughs.find(function (candidate) {
+        const bounds = candidate.bounds;
+        return point[0] >= bounds.minLng - 1e-10 &&
+          point[0] <= bounds.maxLng + 1e-10 &&
+          point[1] >= bounds.minLat - 1e-10 &&
+          point[1] <= bounds.maxLat + 1e-10 &&
+          polygonGeometryContainsPoint(point, candidate.feature.geometry);
+      });
+      if (borough) assignments.get(borough.id).push(feature);
+    });
+    return assignments;
+  }
+
+  const economicByBorough = assignFeaturesToBoroughs(allEconomic.features);
+  const greenspacesByBorough = assignFeaturesToBoroughs(greenSpaces.features);
+  const buildingsByBorough = assignFeaturesToBoroughs(buildings.features);
+  const boroughSelect = document.getElementById('borough-select');
+  const boroughSelectionStatus = document.getElementById('borough-selection-status');
+  boroughs.forEach(function (borough) {
+    const option = document.createElement('option');
+    option.value = borough.id;
+    option.textContent = borough.name;
+    boroughSelect.appendChild(option);
+  });
+
   datasets[2].features.forEach(function (sourceFeature, index) {
     const sourceId = String(sourceFeature.properties.source_id);
     sourceBuildingFeatureBySourceId.set(sourceId, sourceFeature);
@@ -311,12 +439,45 @@ async function initializeGoogleMap() {
   });
   const distanceSlider = document.getElementById('distance-slider');
   const maxScreeningDistance = Number(distanceSlider.max);
-  const screenedBuildings = buildings.features.filter(function (feature) {
+  const allScreenedBuildings = buildings.features.filter(function (feature) {
     return Number(feature.properties.greenspace_distance_m) <= maxScreeningDistance;
   });
+  let selectedBoroughId = 'all';
+  let screenedBuildings = allScreenedBuildings;
+
+  function getFeaturesForBorough(allFeatures, featuresByBorough) {
+    if (selectedBoroughId === 'all') return allFeatures;
+    return featuresByBorough.get(selectedBoroughId) || [];
+  }
+
+  function updateBoroughLayers() {
+    const selectedBorough = boroughs.find(function (borough) {
+      return borough.id === selectedBoroughId;
+    });
+    screenedBuildings = selectedBoroughId === 'all'
+      ? allScreenedBuildings
+      : getFeaturesForBorough(
+        buildings.features,
+        buildingsByBorough
+      ).filter(function (feature) {
+        return Number(feature.properties.greenspace_distance_m) <=
+          maxScreeningDistance;
+      });
+    replaceGeoJSON(
+      economicZoneLayer,
+      getFeaturesForBorough(allEconomic.features, economicByBorough)
+    );
+    replaceGeoJSON(
+      greenLayer,
+      getFeaturesForBorough(greenSpaces.features, greenspacesByBorough)
+    );
+    boroughSelectionStatus.textContent = selectedBorough
+      ? 'Viewing: ' + selectedBorough.name
+      : 'Viewing all Montréal';
+  }
 
   const markerFeatureByBuilding = new Map();
-  screenedBuildings.forEach(function (feature) {
+  allScreenedBuildings.forEach(function (feature) {
     const center = getFeatureBoundsCenter(feature);
     markerFeatureByBuilding.set(feature, {
       type: 'Feature',
@@ -1077,6 +1238,9 @@ async function initializeGoogleMap() {
     rangeError.textContent = '';
     rangeError.hidden = true;
     activeRange = null;
+    boroughSelect.value = 'all';
+    selectedBoroughId = 'all';
+    updateBoroughLayers();
     navigatorExpanded = false;
     panel.hidden = true;
     zoomButton.textContent = 'Zoom';
@@ -1225,6 +1389,32 @@ async function initializeGoogleMap() {
     updateDistanceFilter();
   });
 
+  boroughSelect.addEventListener('change', function () {
+    selectedBoroughId = boroughSelect.value;
+    const selectedBorough = boroughs.find(function (borough) {
+      return borough.id === selectedBoroughId;
+    });
+    areaFocusSequence += 1;
+    restoreAreaFocusMaxZoom();
+    updateBoroughLayers();
+    updateDistanceFilter();
+    infoWindow.close();
+    if (selectedBorough) {
+      const bounds = new google.maps.LatLngBounds();
+      selectedBorough.feature.geometry.coordinates.forEach(function (polygon) {
+        polygon.forEach(function (ring) {
+          ring.forEach(function (coordinate) {
+            bounds.extend({ lat: coordinate[1], lng: coordinate[0] });
+          });
+        });
+      });
+      map.fitBounds(bounds, 24);
+    } else {
+      map.fitBounds(montrealIslandBounds);
+    }
+  });
+
+  updateBoroughLayers();
   updateDistanceFilter();
   setStatus('Map data loaded.');
 

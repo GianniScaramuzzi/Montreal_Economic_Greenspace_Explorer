@@ -27,6 +27,7 @@ The application uses Python for geographic data processing and HTML, CSS and Jav
 
 Users can:
 - Explore building rooftop outlines and geographic layers.
+- Filter buildings, greenspaces and economic planning zones by Montréal borough using the provided administrative boundary dataset.
 - Filter buildings by distance to greenspaces.
 - Navigate between buildings and view their information.
 - Investigate nearby places as possible identification leads.

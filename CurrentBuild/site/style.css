@@ -394,6 +394,41 @@ a { color: #2257a5; }
   font-size: 12px;
 }
 
+.borough-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 10px;
+  margin-top: 8px;
+  padding: 9px 12px;
+  border: 1px solid #b8c5d6;
+  border-radius: 6px 6px 0 0;
+  background: #edf2f8;
+}
+
+.borough-filter label {
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#borough-select {
+  min-width: min(280px, 100%);
+  min-height: 34px;
+  padding: 5px 8px;
+  border: 1px solid #aebbd0;
+  border-radius: 5px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+}
+
+#borough-selection-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 @media (max-width: 720px) {
   .distance-filter { grid-template-columns: minmax(0, 1fr) auto; }
   .distance-filter label { grid-column: 1 / -1; }

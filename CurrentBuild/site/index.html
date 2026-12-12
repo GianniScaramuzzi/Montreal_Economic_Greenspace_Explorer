@@ -65,6 +65,13 @@
         </div>
         <p id="range-error" class="range-error" aria-live="polite" hidden></p>
       </form>
+      <div class="borough-filter">
+        <label for="borough-select">Borough</label>
+        <select id="borough-select" aria-describedby="borough-selection-status">
+          <option value="all">All Montréal</option>
+        </select>
+        <span id="borough-selection-status" aria-live="polite">Viewing all Montréal</span>
+      </div>
       <div id="map" role="region" aria-label="Interactive map of Montréal economic areas and green spaces"></div>
       <p id="status" class="status" aria-live="polite">Loading map data…</p>
     </section>
