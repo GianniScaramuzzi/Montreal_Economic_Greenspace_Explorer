@@ -1,7 +1,3 @@
-/* GEOG 464 memory.js: let your Google map remember what a reader adds.
-   Personal route: points are saved in localStorage in this browser.
-*/
-
 // Configure the saved-location category, note limit, map area, and panel position.
 const MEMORY = {
   categories: {

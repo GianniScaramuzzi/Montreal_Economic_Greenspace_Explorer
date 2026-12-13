@@ -24,53 +24,55 @@
         <h2>Explore the map</h2>
         <p class="section-note">Use the slider or search a min–max range; zoom in to see roof outlines.</p>
       </div>
-      <div class="map-key" aria-label="Map legend">
-        <strong class="map-key-title">Distance to greenspace</strong>
-        <span><i class="swatch economic"></i> 0–50</span>
-        <span><i class="swatch mid"></i> 50–100</span>
-        <span><i class="swatch outside"></i> &gt;100</span>
-        <span><i class="swatch green"></i> Local greenspace</span>
-      </div>
-      <div class="distance-filter">
-        <label for="distance-slider">
-          Maximum distance:
-          <strong id="distance-value">100 m</strong>
-        </label>
-        <input
-          type="range"
-          id="distance-slider"
-          min="0"
-          max="250"
-          step="50"
-          value="100"
-        />
-        <p id="filter-count" aria-live="polite"></p>
-      </div>
-      <form class="distance-range" id="distance-range-form" novalidate>
-        <div class="distance-range-heading">
-          <strong>Search a distance range</strong>
-          <span>Enter a minimum and maximum from 0 to 250 m.</span>
-        </div>
-        <div class="distance-range-fields">
-          <label for="distance-min">
-            Min (m)
-            <input id="distance-min" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
+      <div class="filter-panel">
+        <div class="distance-filter">
+          <label for="distance-slider">
+            Maximum distance:
+            <strong id="distance-value">100 m</strong>
           </label>
-          <span class="distance-range-separator" aria-hidden="true">to</span>
-          <label for="distance-max">
-            Max (m)
-            <input id="distance-max" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
-          </label>
-          <button type="submit" id="apply-distance-range">Apply range</button>
+          <input
+            type="range"
+            id="distance-slider"
+            min="0"
+            max="250"
+            step="50"
+            value="100"
+          />
+          <p id="filter-count" aria-live="polite"></p>
         </div>
-        <p id="range-error" class="range-error" aria-live="polite" hidden></p>
-      </form>
+        <form class="distance-range" id="distance-range-form" novalidate>
+          <div class="distance-range-heading">
+            <strong>Search a distance range</strong>
+            <span>Enter a minimum and maximum from 0 to 250 m.</span>
+          </div>
+          <div class="distance-range-fields">
+            <label for="distance-min">
+              Min (m)
+              <input id="distance-min" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
+            </label>
+            <span class="distance-range-separator" aria-hidden="true">to</span>
+            <label for="distance-max">
+              Max (m)
+              <input id="distance-max" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
+            </label>
+            <button type="submit" id="apply-distance-range">Apply range</button>
+          </div>
+          <p id="range-error" class="range-error" aria-live="polite" hidden></p>
+        </form>
+      </div>
       <div class="borough-filter">
         <label for="borough-select">Borough</label>
         <select id="borough-select" aria-describedby="borough-selection-status">
           <option value="all">All Montréal</option>
         </select>
         <span id="borough-selection-status" aria-live="polite">Viewing all Montréal</span>
+      </div>
+      <div class="map-key" aria-label="Map legend">
+        <strong class="map-key-title">Distance to greenspace</strong>
+        <span><i class="swatch economic"></i> 0–50</span>
+        <span><i class="swatch mid"></i> 50–100</span>
+        <span><i class="swatch outside"></i> &gt;100</span>
+        <span><i class="swatch green"></i> Local greenspace</span>
       </div>
       <div id="map" role="region" aria-label="Interactive map of Montréal economic areas and green spaces"></div>
       <p id="status" class="status" aria-live="polite">Loading map data…</p>
