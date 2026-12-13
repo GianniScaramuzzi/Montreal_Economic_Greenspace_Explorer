@@ -1,0 +1,122 @@
+:root {
+  --navy: #293b31;
+  --olive: #527452;
+  --stone: #e6a183;
+  --sand: #ddcfb3;
+  --ink: #27372e;
+  --muted: #5e695f;
+  --line: #d6cbb6;
+  --paper: #f6f1e7;
+  --surface: #fffdf8;
+  --fern: #547b50;
+  --leaf: #8cae65;
+  --citrus: #dce879;
+  --terracotta: #b6533c;
+  --celadon: #e2ebdd;
+}
+
+.site-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  min-height: 78px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px clamp(20px, 5vw, 76px);
+  border-bottom: 4px solid var(--citrus);
+  background: var(--navy);
+}
+
+.site-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--paper);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .13em;
+  line-height: 1.55;
+  text-decoration: none;
+}
+
+.site-brand-mark {
+  display: grid;
+  width: 35px;
+  height: 35px;
+  place-items: center;
+  border: 0;
+  background: var(--citrus);
+  color: var(--navy);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px clamp(16px, 2.5vw, 38px);
+}
+
+.site-nav a {
+  padding: 8px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-decoration: none;
+  transition: color .18s ease, border-color .18s ease;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current="page"] {
+  border-color: var(--citrus);
+  color: var(--citrus);
+}
+
+.site-nav a:focus-visible,
+.site-brand:focus-visible {
+  outline: 2px solid var(--citrus);
+  outline-offset: 4px;
+}
+
+.map-home-link {
+  display: inline-block;
+  margin-bottom: 13px;
+  color: var(--citrus);
+  font-size: 12px;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.map-home-link:hover { color: #fff; }
+
+@media (max-width: 720px) {
+  .site-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding: 13px 18px 12px;
+  }
+
+  .site-nav {
+    justify-content: flex-start;
+    gap: 4px 19px;
+  }
+
+  .site-nav a { font-size: 9px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}

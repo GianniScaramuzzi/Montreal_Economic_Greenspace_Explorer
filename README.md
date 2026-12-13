@@ -1,10 +1,12 @@
 ## Project overview
 
-The Montréal Building and Greenspace Explorer is an interactive web mapping application that allows users to explore building rooftops in relation to local greenspaces and economic planning zones for potential greenspace rehabilitation.
+The Montréal Building and Greenspace Explorer is a two-page research platform. Its project homepage introduces the spatial question, datasets and methods; the separate interactive map lets visitors explore building rooftops in relation to local greenspaces and economic planning zones for potential greenspace rehabilitation.
 
 The project aims to make geographic information about Montréal's urban environment easier to explore. Users can investigate buildings, examine their proximity to greenspaces, view nearby places, and save locations of interest.
 
-**Live application:** https://gianniscaramuzzi.github.io/Montreal_Economic_Greenspace_Explorer/CurrentBuild/site/
+**Project homepage:** https://gianniscaramuzzi.github.io/Montreal_Economic_Greenspace_Explorer/CurrentBuild/site/
+
+**Interactive map:** https://gianniscaramuzzi.github.io/Montreal_Economic_Greenspace_Explorer/CurrentBuild/site/map.html
 
 **GitHub repository:** https://github.com/gianniscaramuzzi/Montreal_Economic_Greenspace_Explorer
 

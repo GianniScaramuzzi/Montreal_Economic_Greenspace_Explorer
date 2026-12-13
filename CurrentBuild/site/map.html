@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Explore the Map | Montréal Economic Greenspace Research</title>
+  <link rel="stylesheet" href="site.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <a class="site-brand" href="index.html#project" aria-label="Montréal Greenspace Research home">
+      <span class="site-brand-mark" aria-hidden="true">M</span>
+      <span>MONTRÉAL<br />SPATIAL RESEARCH</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="index.html#project">PROJECT</a>
+      <a href="index.html#about">ABOUT</a>
+      <a href="index.html#data-methods">DATA &amp; METHODS</a>
+      <a href="map.html" aria-current="page">EXPLORE MAP</a>
+    </nav>
+  </header>
+  <header class="hero">
+    <div class="hero-copy">
+      <a class="map-home-link" href="index.html">← Back to the project</a>
+      <p class="eyebrow">MONTRÉAL · ECONOMIC AREAS &amp; GREENSPACES</p>
+      <h1>Economic areas near greenspace</h1>
+      <p class="intro">Explore building roof outlines in areas designated for economic activities, and see their distance from mapped greenspaces. The map does not show whether a building is vacant or underused.</p>
+    </div>
+    <div class="headline-stat" aria-live="polite">
+      <strong id="headline-count">Loading…</strong>
+      <span id="headline-label">roof outlines within 100 m of mapped greenspace</span>
+    </div>
+  </header>
+  <main>
+    <section class="map-section">
+      <div class="section-heading">
+        <h2>Explore the map</h2>
+        <p class="section-note">Filter roofs by distance to greenspace. Select a roof to inspect its area, address and possible nearby business leads.</p>
+      </div>
+      <div class="filter-panel">
+        <div class="distance-filter">
+          <label for="distance-slider">
+            Maximum distance:
+            <strong id="distance-value">100 m</strong>
+          </label>
+          <input
+            type="range"
+            id="distance-slider"
+            min="0"
+            max="250"
+            step="50"
+            value="100"
+          />
+          <p id="filter-count" aria-live="polite"></p>
+        </div>
+        <form class="distance-range" id="distance-range-form" novalidate>
+          <div class="distance-range-heading">
+            <strong>Search a distance range</strong>
+            <span>Enter a minimum and maximum from 0 to 250 m.</span>
+          </div>
+          <div class="distance-range-fields">
+            <label for="distance-min">
+              Min (m)
+              <input id="distance-min" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
+            </label>
+            <span class="distance-range-separator" aria-hidden="true">to</span>
+            <label for="distance-max">
+              Max (m)
+              <input id="distance-max" type="number" min="0" max="250" step="any" inputmode="decimal" aria-describedby="range-error" required />
+            </label>
+            <button type="submit" id="apply-distance-range">Apply range</button>
+          </div>
+          <p id="range-error" class="range-error" aria-live="polite" hidden></p>
+        </form>
+      </div>
+      <div class="borough-filter">
+        <label for="borough-select">Borough</label>
+        <select id="borough-select" aria-describedby="borough-selection-status">
+          <option value="all">All Montréal</option>
+        </select>
+        <span id="borough-selection-status" aria-live="polite">Viewing all Montréal</span>
+      </div>
+      <div class="map-key" aria-label="Map legend">
+        <strong class="map-key-title">Distance to greenspace</strong>
+        <span><i class="swatch economic"></i> 0–50</span>
+        <span><i class="swatch mid"></i> 50–100</span>
+        <span><i class="swatch outside"></i> &gt;100</span>
+        <span><i class="swatch green"></i> Local greenspace</span>
+      </div>
+      <div id="map" role="region" aria-label="Interactive map of Montréal economic areas and green spaces"></div>
+      <p id="status" class="status" aria-live="polite">Loading map data…</p>
+    </section>
+
+    <footer>
+      <h2>Data and sources</h2>
+      <p>Economic activity and greenspace designations: <a href="https://donnees.montreal.ca/dataset/niveaux-intensification-urbaine-densite-affectation-sol-pum-2050" target="_blank" rel="noreferrer">Ville de Montréal — PUM 2050 land-use dataset</a> (CC BY 4.0).</p>
+      <p>Building roof outlines: <a href="https://donnees.montreal.ca/dataset/batiment-2d" target="_blank" rel="noreferrer">Ville de Montréal — Bâtiments 2D, CARTO-BAT-TOIT layer</a> (2016; CC BY 4.0).</p>
+      <p>Basemap: Google Maps Platform; map attribution is displayed on the map.</p>
+      <p>Nearby Google Places results are possible identification leads, not confirmation of a building’s occupants. Saved locations are stored in this browser, can be deleted from their popups, and can be exported as GeoJSON. Avoid entering sensitive information in notes.</p>
+    </footer>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+  <script src="memory.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
