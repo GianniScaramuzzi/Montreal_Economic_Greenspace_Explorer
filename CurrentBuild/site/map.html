@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f7ecce" />
   <title>Explore the Map | Montréal Economic Greenspace Research</title>
   <link rel="stylesheet" href="site.css" />
   <link rel="stylesheet" href="style.css" />
@@ -79,6 +80,10 @@
         <select id="borough-select" aria-describedby="borough-selection-status">
           <option value="all">All Montréal</option>
         </select>
+        <div class="borough-navigation" aria-label="Borough navigation">
+          <button type="button" id="borough-previous" aria-label="Previous borough" title="Previous borough">&larr;</button>
+          <button type="button" id="borough-next" aria-label="Next borough" title="Next borough">&rarr;</button>
+        </div>
         <span id="borough-selection-status" aria-live="polite">Viewing all Montréal</span>
       </div>
       <div class="map-key" aria-label="Map legend">

@@ -70,7 +70,7 @@ a:focus-visible {
   display: inline-block;
   margin: 0 0 18px;
   padding: 5px 9px;
-  background: var(--citrus);
+  background: var(--ochre);
   color: var(--ink);
 }
 
@@ -164,7 +164,7 @@ h2,
 
 .hero-image {
   position: relative;
-  border: 7px solid var(--citrus);
+  border: 7px solid var(--ochre);
   border-bottom-width: 35px;
   min-height: 440px;
   margin: 0;
@@ -233,7 +233,7 @@ h2,
   height: 32px;
   place-items: center;
   border-radius: 50%;
-  background: var(--citrus);
+  background: var(--ochre);
   color: var(--ink);
 }
 
@@ -403,7 +403,7 @@ blockquote p {
   color: var(--paper);
 }
 
-.methods-heading .eyebrow { color: var(--citrus); }
+.methods-heading .eyebrow { color: var(--ochre); }
 
 .methods-heading h2 { font-size: clamp(34px, 4vw, 48px); }
 
@@ -516,7 +516,7 @@ blockquote p {
 .explore-section > .eyebrow {
   align-self: start;
   margin: 5px 0 0;
-  color: var(--citrus);
+  color: var(--ochre);
 }
 
 .explore-section h2 {
@@ -533,8 +533,8 @@ blockquote p {
 
 .button-light {
   margin-top: 24px;
-  border-color: var(--citrus);
-  background: var(--citrus);
+  border-color: var(--ochre);
+  background: var(--ochre);
   color: var(--ink);
 }
 
@@ -546,7 +546,7 @@ blockquote p {
 
 .explore-index {
   align-self: end;
-  color: var(--citrus);
+  color: var(--ochre);
   font-family: Georgia, "Times New Roman", serif;
   font-size: 20px;
   white-space: nowrap;
@@ -559,7 +559,7 @@ blockquote p {
   justify-content: space-between;
   gap: 12px 25px;
   padding: 20px clamp(20px, 5vw, 76px);
-  border-top: 4px solid var(--citrus);
+  border-top: 4px solid var(--ochre);
   background: var(--navy);
   color: #e0e8dc;
   font-size: 10px;
@@ -568,7 +568,7 @@ blockquote p {
 .project-footer p { margin: 0; }
 
 .footer-brand {
-  color: var(--citrus);
+  color: var(--ochre);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: .12em;

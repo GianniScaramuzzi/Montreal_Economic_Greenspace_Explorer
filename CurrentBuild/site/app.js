@@ -461,6 +461,8 @@ async function initializeGoogleMap() {
   const greenspacesByBorough = assignFeaturesToBoroughs(greenSpaces.features);
   const buildingsByBorough = assignFeaturesToBoroughs(buildings.features);
   const boroughSelect = document.getElementById('borough-select');
+  const boroughPrevious = document.getElementById('borough-previous');
+  const boroughNext = document.getElementById('borough-next');
   const boroughSelectionStatus = document.getElementById('borough-selection-status');
   boroughs.forEach(function (borough) {
     const option = document.createElement('option');
@@ -484,6 +486,7 @@ async function initializeGoogleMap() {
   });
   let selectedBoroughId = 'all';
   let screenedBuildings = allScreenedBuildings;
+  let distanceFilterEdited = false;
 
   function getFeaturesForBorough(allFeatures, featuresByBorough) {
     if (selectedBoroughId === 'all') return allFeatures;
@@ -494,6 +497,10 @@ async function initializeGoogleMap() {
     const selectedBorough = boroughs.find(function (borough) {
       return borough.id === selectedBoroughId;
     });
+    replaceGeoJSON(
+      selectedBoroughLayer,
+      selectedBorough ? [selectedBorough.feature] : []
+    );
     screenedBuildings = selectedBoroughId === 'all'
       ? allScreenedBuildings
       : getFeaturesForBorough(
@@ -514,6 +521,21 @@ async function initializeGoogleMap() {
     boroughSelectionStatus.textContent = selectedBorough
       ? 'Viewing: ' + selectedBorough.name
       : 'Viewing all Montréal';
+  }
+
+  function getBoroughDefaultDistance() {
+    if (!screenedBuildings.length) return maxScreeningDistance;
+    const boroughMaximum = screenedBuildings.reduce(function (maximum, feature) {
+      return Math.max(
+        maximum,
+        Number(feature.properties.greenspace_distance_m)
+      );
+    }, 0);
+    const step = Number(distanceSlider.step) || 1;
+    return Math.min(
+      maxScreeningDistance,
+      Math.ceil(boroughMaximum / step) * step
+    );
   }
 
   const markerFeatureByBuilding = new Map();
@@ -543,22 +565,22 @@ async function initializeGoogleMap() {
       return {
         color: '#9a4c0b',
         fillColor: '#e99535',
-        fillOpacity: 0.3,
-        weight: 1
+        fillOpacity: 0.42,
+        weight: 1.8
       };
     } else if (distance <= 100) {
       return {
         color: '#8a6a22',
         fillColor: '#f1cb73',
-        fillOpacity: 0.24,
-        weight: 0.8
+        fillOpacity: 0.34,
+        weight: 1.6
       };
     }
     return {
       color: '#475569',
       fillColor: '#94a3b8',
-      fillOpacity: 0.12,
-      weight: 0.7
+      fillOpacity: 0.24,
+      weight: 1.4
     };
   }
 
@@ -1370,7 +1392,16 @@ async function initializeGoogleMap() {
   const economicZoneLayer = new google.maps.Data({ map: map });
   const greenLayer = new google.maps.Data({ map: map });
   const selectedAreaLayer = new google.maps.Data({ map: map });
-  const outlineZoomLevel = 13;
+  const selectedBoroughLayer = new google.maps.Data({ map: map });
+  selectedBoroughLayer.setStyle({
+    strokeColor: '#b6533c',
+    strokeWeight: 3,
+    fillColor: '#e6a183',
+    fillOpacity: 0.2,
+    clickable: false,
+    zIndex: 2
+  });
+  const outlineZoomLevel = 15;
   const layerVisibility = {
     buildings: true,
     economicZones: false,
@@ -1682,6 +1713,7 @@ async function initializeGoogleMap() {
     rangeError.textContent = '';
     rangeError.hidden = true;
     activeRange = null;
+    distanceFilterEdited = false;
     boroughSelect.value = 'all';
     selectedBoroughId = 'all';
     updateBoroughLayers();
@@ -1823,11 +1855,13 @@ async function initializeGoogleMap() {
     rangeError.textContent = '';
     rangeError.hidden = true;
     activeRange = { min: minDistance, max: maxDistance };
+    distanceFilterEdited = true;
     updateDistanceFilter();
   });
 
   distanceSlider.addEventListener('input', function () {
     activeRange = null;
+    distanceFilterEdited = true;
     rangeError.textContent = '';
     rangeError.hidden = true;
     updateDistanceFilter();
@@ -1841,6 +1875,11 @@ async function initializeGoogleMap() {
     areaFocusSequence += 1;
     restoreAreaFocusMaxZoom();
     updateBoroughLayers();
+    if (!distanceFilterEdited && !activeRange) {
+      distanceSlider.value = selectedBorough
+        ? String(getBoroughDefaultDistance())
+        : distanceSlider.defaultValue;
+    }
     updateDistanceFilter();
     infoWindow.close();
     if (selectedBorough) {
@@ -1856,6 +1895,20 @@ async function initializeGoogleMap() {
     } else {
       map.fitBounds(montrealIslandBounds);
     }
+  });
+
+  function moveBoroughSelection(direction) {
+    const optionCount = boroughSelect.options.length;
+    boroughSelect.selectedIndex =
+      (boroughSelect.selectedIndex + direction + optionCount) % optionCount;
+    boroughSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  boroughPrevious.addEventListener('click', function () {
+    moveBoroughSelection(-1);
+  });
+  boroughNext.addEventListener('click', function () {
+    moveBoroughSelection(1);
   });
 
   updateBoroughLayers();

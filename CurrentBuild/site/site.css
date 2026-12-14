@@ -6,11 +6,11 @@
   --ink: #27372e;
   --muted: #5e695f;
   --line: #d6cbb6;
-  --paper: #f6f1e7;
-  --surface: #fffdf8;
+  --paper: #f7ecce;
+  --surface: #f2e4c3;
   --fern: #547b50;
   --leaf: #8cae65;
-  --citrus: #dce879;
+  --ochre: #c49a65;
   --terracotta: #b6533c;
   --celadon: #e2ebdd;
 }
@@ -24,7 +24,7 @@
   justify-content: space-between;
   gap: 24px;
   padding: 12px clamp(20px, 5vw, 76px);
-  border-bottom: 4px solid var(--citrus);
+  border-bottom: 4px solid var(--ochre);
   background: var(--navy);
 }
 
@@ -46,7 +46,7 @@
   height: 35px;
   place-items: center;
   border: 0;
-  background: var(--citrus);
+  background: var(--ochre);
   color: var(--navy);
   font-family: Georgia, "Times New Roman", serif;
   font-size: 20px;
@@ -75,20 +75,20 @@
 
 .site-nav a:hover,
 .site-nav a[aria-current="page"] {
-  border-color: var(--citrus);
-  color: var(--citrus);
+  border-color: var(--ochre);
+  color: var(--ochre);
 }
 
 .site-nav a:focus-visible,
 .site-brand:focus-visible {
-  outline: 2px solid var(--citrus);
+  outline: 2px solid var(--ochre);
   outline-offset: 4px;
 }
 
 .map-home-link {
   display: inline-block;
   margin-bottom: 13px;
-  color: var(--citrus);
+  color: var(--ochre);
   font-size: 12px;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
